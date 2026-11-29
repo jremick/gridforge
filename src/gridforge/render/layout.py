@@ -1611,6 +1611,9 @@ def _strip_orphan_closepaths(pdf_path: Path) -> None:
                 continue
             stream.operations = rewritten
             page.replace_contents(stream)
+            # replace_contents writes the decoded stream. Recompress so a dense
+            # QGIS sheet does not grow several times just to drop an empty `h`.
+            page.compress_content_streams()
             changed = True
         if not changed:
             return

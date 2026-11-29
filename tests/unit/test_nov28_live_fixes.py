@@ -74,6 +74,33 @@ def test_utm_zone_label_is_not_an_mgrs_gzd() -> None:
     assert "55S" not in utm_zone_label(55, "S")
 
 
+def test_orphan_closepath_strip_keeps_a_compressed_stream_compressed(tmp_path: Path) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    page = writer.pages[0]
+    repeated = b"10 10 m\n20 10 l\nh\nS\n" * 400
+    content = b"q\n0.98 0.97 0.96 rg\nh\nf\nQ\n" + repeated
+    stream = DecodedStreamObject()
+    stream.set_data(content)
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    page.compress_content_streams()
+    path = tmp_path / "compressed-orphan.pdf"
+    with path.open("wb") as handle:
+        writer.write(handle)
+    compressed_size = path.stat().st_size
+
+    _strip_orphan_closepaths(path)
+    raw = path.read_bytes()
+    # get_contents() returns a decoded stream, so the filter has to be read from the file.
+    assert b"/FlateDecode" in raw
+    assert path.stat().st_size < compressed_size * 2
+    reader = PdfReader(str(path))
+    contents = reader.pages[0].get_contents()
+    assert contents is not None
+    ops = [op for _operands, op in ContentStream(contents, reader).operations]
+    assert ops.count(b"h") == 400
+
+
 def test_orphan_closepath_is_removed_and_real_paths_stay() -> None:
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
