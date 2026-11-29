@@ -38,6 +38,10 @@ import {
   logoutSession,
   submitJob,
 } from "./api";
+import {
+  jobTerminalNotices,
+  shouldFetchJobsAfterSessionRefresh,
+} from "./jobProgress";
 import type { AdminModal } from "./components/adminModal";
 import { AuthModal } from "./components/authModal";
 import { JobsDrawer } from "./components/jobsDrawer";
@@ -1062,6 +1066,7 @@ class GridForgeApp {
     }, 1000);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) {
+        this.drawer.tickElapsed();
         void this.loadHealth();
         void this.pollJobsOnce();
       }
@@ -1687,9 +1692,14 @@ class GridForgeApp {
     this.telemetry.setShortLinkBusy(true);
     try {
       const snap = this.buildProjectSnapshot();
+      const turnstileToken = this.turnstile.isActive()
+        ? await this.turnstile.acquireToken()
+        : null;
+      if (signal.aborted) return;
       const created = await createShareSnapshot(
         { name: snap.suggestedName, state: snap.state },
-        signal
+        signal,
+        turnstileToken
       );
       if (signal.aborted) return;
       const fullUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(created.share_id)}`;
@@ -1715,9 +1725,14 @@ class GridForgeApp {
   private async handleShareProject(project: SavedProject): Promise<void> {
     const { signal } = this.workspaceRequests;
     try {
+      const turnstileToken = this.turnstile.isActive()
+        ? await this.turnstile.acquireToken()
+        : null;
+      if (signal.aborted) return;
       const created = await createShareSnapshot(
         { project_id: project.project_id },
-        signal
+        signal,
+        turnstileToken
       );
       if (signal.aborted) return;
       const fullUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(created.share_id)}`;
@@ -2803,6 +2818,8 @@ class GridForgeApp {
     }
   }
 
+  private jobsPollWarningAt = 0;
+
   private scheduleNextJobsPoll(): void {
     if (this.jobsPollTimer !== null) {
       window.clearTimeout(this.jobsPollTimer);
@@ -2831,18 +2848,36 @@ class GridForgeApp {
         (!this.sessionLoaded || this.session.auth_mode === "hosted")
       ) {
         const next = await this.refreshSession();
-        if (!next) return;
+        if (!shouldFetchJobsAfterSessionRefresh(this.sessionLoaded, Boolean(next))) {
+          return;
+        }
       }
       if (signal.aborted) return;
       const jobs = await fetchJobs(signal);
       if (signal.aborted) return;
+      const notices = jobTerminalNotices(this.jobs, jobs);
       this.jobs = jobs;
       this.drawer.setJobs(jobs);
       this.updateQueueBadge();
+      let openDrawer = false;
+      for (const notice of notices) {
+        this.showToast(notice.message, notice.kind);
+        openDrawer = openDrawer || notice.openDrawer;
+      }
+      if (openDrawer) this.setDrawerOpen(true);
     } catch (err) {
       if (signal.aborted) return;
       if (err instanceof ApiError && (err.status === 401 || err.status === 503)) {
         this.handleApiError(err, "jobs-poll", "Failed to load jobs");
+        return;
+      }
+      const now = Date.now();
+      if (now - this.jobsPollWarningAt > 15_000) {
+        this.jobsPollWarningAt = now;
+        this.showToast(
+          "Could not refresh the render queue. Showing last-known progress.",
+          "error"
+        );
       }
     } finally {
       if (!signal.aborted) this.scheduleNextJobsPoll();

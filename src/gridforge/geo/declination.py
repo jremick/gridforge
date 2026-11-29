@@ -14,6 +14,7 @@ import pyproj
 from pygeomag import GeoMag
 
 from gridforge.config import DeclinationInfo, MGRSGridMeta, SheetLayout
+from gridforge.geo.crs import utm_zone_label
 
 DEG_TO_NATO_MILS: float = 6400.0 / 360.0
 WMM2025_MIN_YEAR: float = 2025.0
@@ -450,7 +451,7 @@ def render_grid_ref_box_svg(
 
     proj_line = (
         f"UTM PROJECTION: EPSG:{layout.utm_epsg} "
-        f"(ZONE {layout.utm_zone}{layout.utm_hemisphere}, WGS84)"
+        f"({utm_zone_label(layout.utm_zone, layout.utm_hemisphere).upper()}, WGS84)"
     )
 
     notes: list[str] = []

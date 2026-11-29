@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
 import shutil
 import subprocess
@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from gridforge.config import (
     AU_STATE_TRAIL_OVERLAY_KINDS,
@@ -80,6 +81,20 @@ logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[str, int], None]
 OverlayOverrideKey = str | USOverlayKind | AUOverlayKind | NZOverlayKind | CAOverlayKind
+
+
+def _report_pending_fetch(callback: ProgressCallback | None, fut_dem: Any, fut_osm: Any) -> None:
+    """Leave 15% once one of DEM or OSM finishes, without ever moving the bar backwards.
+
+    The label is the fetch that is still running (Studio labels are present tense).
+    Both futures already done, which is the offline-pack case, emits nothing so the
+    next stage stays strictly above 15.
+    """
+    done, _pending = wait({fut_dem, fut_osm}, return_when=FIRST_COMPLETED)
+    if fut_dem in done and fut_osm not in done:
+        _report_progress(callback, "fetching_osm", 19)
+    elif fut_osm in done and fut_dem not in done:
+        _report_progress(callback, "fetching_dem", 19)
 
 
 def _report_progress(callback: ProgressCallback | None, stage: str, pct: int) -> None:
@@ -501,6 +516,7 @@ def prepare_job_workspace(
             else None
         )
 
+        _report_pending_fetch(progress_callback, fut_dem, fut_osm)
         dem_raw_path = fut_dem.result()
         osm_raw_path = fut_osm.result()
 

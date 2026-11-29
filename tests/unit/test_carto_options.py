@@ -1480,7 +1480,7 @@ def test_v14_themes_public_lands_tactical_and_cli(
     )
     assert tg_gpkg is not None and tg_gpkg.is_file()
 
-    for test_mode, expected_badge in ((ColorMode.NIGHT_RED, "NIGHT-RED"), (ColorMode.ALPINE, "ALPINE")):
+    for test_mode, expected_badge in ((ColorMode.NIGHT_RED, "RED-LIGHT"), (ColorMode.ALPINE, "ALPINE")):
         spec_m = SheetSpec(
             center_lat=51.178,
             center_lon=-115.571,

@@ -560,7 +560,8 @@ function renderStudioView(p: StudioViewPayload): string {
     { value: "color", label: "Color Topo" },
     { value: "alpine", label: "Alpine" },
     { value: "bw", label: "B&W Print" },
-    { value: "night-red", label: "Night-Red" },
+    { value: "night-red", label: "Red-Light Safe" },
+    { value: "red-dark", label: "Night-Red" },
   ];
   const paperOpts = [
     { value: "a4", label: "A4" },
@@ -708,7 +709,8 @@ function renderBriefingView(p: BriefingViewPayload): string {
   const themeOpts = [
     { value: "color", label: "Color" },
     { value: "bw", label: "B&W" },
-    { value: "night-red", label: "Night-Red" },
+    { value: "night-red", label: "Red-Light Safe" },
+    { value: "red-dark", label: "Night-Red" },
     { value: "alpine", label: "Alpine" },
   ];
   const paperOpts = [

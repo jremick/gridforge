@@ -38,6 +38,8 @@ from gridforge.config import (
     WaypointInput,
 )
 
+from gridforge.geo.crs import utm_zone_label
+
 if TYPE_CHECKING:
     from gridforge.sources.base import ElevationSource, OverlaySource, VectorSource
 
@@ -578,7 +580,7 @@ def render_cmd(
         "--color-mode",
         "-m",
         case_sensitive=False,
-        help="Cartographic theme (color, bw, night-red, alpine).",
+        help="Cartographic theme (color, bw, night-red, red-dark, alpine).",
     ),
     units: Units = typer.Option(
         Units.METRIC,
@@ -1065,7 +1067,7 @@ def export_cmd(
         "--color-mode",
         "-m",
         case_sensitive=False,
-        help="Cartographic theme (color, bw, night-red, alpine).",
+        help="Cartographic theme (color, bw, night-red, red-dark, alpine).",
     ),
     units: Units = typer.Option(
         Units.METRIC,
@@ -1368,6 +1370,7 @@ def inspect_cmd(
         "center_lon": round(spec.center_lon, 6),
         "center_mgrs": spec.center_mgrs,
         "utm_zone": f"{layout.utm_zone}{layout.utm_hemisphere}",
+        "utm_zone_label": utm_zone_label(layout.utm_zone, layout.utm_hemisphere),
         "utm_epsg": f"EPSG:{layout.utm_epsg}",
         "gzd": layout.gzd,
         "center_easting_m": round(layout.center_easting, 2),
@@ -1411,7 +1414,7 @@ def inspect_cmd(
 
     rows = [
         ("Center (WGS84)", f"{spec.center_lat:.6f}, {spec.center_lon:.6f}"),
-        ("UTM Zone / EPSG", f"{layout.utm_zone}{layout.utm_hemisphere} / EPSG:{layout.utm_epsg} (GZD {layout.gzd})"),
+        ("UTM Zone / EPSG", f"{utm_zone_label(layout.utm_zone, layout.utm_hemisphere)} / EPSG:{layout.utm_epsg} (GZD {layout.gzd})"),
         ("Center UTM (m)", f"E {layout.center_easting:,.1f}  N {layout.center_northing:,.1f}"),
         ("Sheet & Scale", f"{spec.paper.value.upper()} {spec.orientation.value} @ 1:{spec.scale:,}"),
         ("Page Size (mm)", f"{layout.page_width_mm:.1f} x {layout.page_height_mm:.1f} mm"),

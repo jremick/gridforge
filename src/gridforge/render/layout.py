@@ -7,9 +7,13 @@ extent so 1 km MGRS grid lines measure exact physical spacing with a protractor.
 from __future__ import annotations
 
 from datetime import date
+import logging
 import os
 from pathlib import Path
 from typing import Any
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ContentStream
 
 from gridforge.config import (
     AU_STATE_TRAIL_OVERLAY_KINDS,
@@ -21,7 +25,13 @@ from gridforge.config import (
     SheetLayout,
     USOverlayKind,
 )
+from gridforge.geo.crs import utm_zone_label
 from gridforge.render.styles import DEFAULT_FONT_FAMILY, _is_bw, _pal, map_background_hex
+
+logger = logging.getLogger(__name__)
+
+_PATH_START_OPS = frozenset({b"m", b"l", b"c", b"v", b"y", b"re"})
+_PATH_PAINT_OPS = frozenset({b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"n"})
 
 _AU_STATE_TRAIL_KEYS: frozenset[str] = frozenset(
     {k.value for k in AU_STATE_TRAIL_OVERLAY_KINDS}
@@ -940,6 +950,8 @@ def _render_compact_map_key(
         ry = _ry(idx); idx += 1
         if color_mode == ColorMode.NIGHT_RED:
             swatches = ("#5DADE2", "#2E6DA4", "#283593", "#1A1048")
+        elif color_mode == ColorMode.RED_DARK:
+            swatches = ("#B43030", "#D22424", "#EB1C1C", "#FF5050")
         elif bw:
             swatches = ("#C0C0C0", "#888888", "#484848", "#181818")
         else:
@@ -961,7 +973,14 @@ def _render_compact_map_key(
     # Row: RF / Line-of-Sight Viewshed Coverage
     if has_viewshed:
         ry = _ry(idx); idx += 1
-        vs_fill = "#78C2C4" if color_mode == ColorMode.NIGHT_RED else ("#B8B8B8" if bw else "#6BE6BF")
+        if color_mode == ColorMode.NIGHT_RED:
+            vs_fill = "#78C2C4"
+        elif color_mode == ColorMode.RED_DARK:
+            vs_fill = "#FF4854"
+        elif bw:
+            vs_fill = "#B8B8B8"
+        else:
+            vs_fill = "#6BE6BF"
         _add_rect(
             print_layout,
             sx1,
@@ -1040,7 +1059,8 @@ def _render_compact_map_key(
     mode_tags = {
         ColorMode.COLOR: "COLOR",
         ColorMode.BW: "B&W PRINT",
-        ColorMode.NIGHT_RED: "NIGHT-RED",
+        ColorMode.NIGHT_RED: "RED-LIGHT",
+        ColorMode.RED_DARK: "NIGHT-RED",
         ColorMode.ALPINE: "ALPINE",
     }
     mode_tag = mode_tags.get(color_mode, color_mode.value.upper())
@@ -1319,11 +1339,14 @@ def build_print_layout(
     squares_str = "/".join(mgrs_meta.square_ids_100km) if mgrs_meta.square_ids_100km else ""
     theme_suffix = ""
     if spec.color_mode == ColorMode.NIGHT_RED:
+        theme_suffix = " | RED-LIGHT"
+    elif spec.color_mode == ColorMode.RED_DARK:
         theme_suffix = " | NIGHT-RED"
     elif spec.color_mode == ColorMode.ALPINE:
         theme_suffix = " | ALPINE"
+    zone_label = utm_zone_label(layout.utm_zone, layout.utm_hemisphere)
     right_header = (
-        f"MGRS {layout.gzd} {squares_str} | UTM {layout.utm_zone}{layout.utm_hemisphere} "
+        f"MGRS {layout.gzd} {squares_str} | {zone_label} "
         f"(EPSG:{layout.utm_epsg}){theme_suffix}"
     )
 
@@ -1462,7 +1485,7 @@ def build_print_layout(
     )
     _add_label(
         print_layout,
-        f"UTM ZONE {layout.utm_zone}{layout.utm_hemisphere} (EPSG:{layout.utm_epsg}) | 1 km MGRS GRID",
+        f"{utm_zone_label(layout.utm_zone, layout.utm_hemisphere).upper()} (EPSG:{layout.utm_epsg}) | 1 km MGRS GRID",
         x_col2,
         collar_y + 28.6,
         w_col2,
@@ -1552,4 +1575,48 @@ def export_layout_to_pdf(
     if not output_pdf.is_file() or output_pdf.stat().st_size == 0:
         raise RuntimeError(f"PDF export reported success but output file is missing/empty: {output_pdf}")
 
+    _strip_orphan_closepaths(output_pdf)
     return output_pdf
+
+
+def _strip_orphan_closepaths(pdf_path: Path) -> None:
+    """Drop ``h`` operators that have no current point.
+
+    QGIS 3.40 curved-label halos emit an empty ``h f`` for zero-area glyphs
+    (typically a space). Poppler reports ``No current point in closepath``.
+    A lone ``f`` with an empty path is a no-op and is left in place.
+    """
+    try:
+        reader = PdfReader(str(pdf_path))
+        writer = PdfWriter(clone_from=reader)
+        changed = False
+        for page in writer.pages:
+            contents = page.get_contents()
+            if contents is None:
+                continue
+            stream = ContentStream(contents, writer)
+            rewritten: list[tuple[list[Any], bytes]] = []
+            has_point = False
+            page_changed = False
+            for operands, operator in stream.operations:
+                if operator in _PATH_START_OPS:
+                    has_point = True
+                elif operator in _PATH_PAINT_OPS:
+                    has_point = False
+                elif operator == b"h" and not has_point:
+                    page_changed = True
+                    continue
+                rewritten.append((operands, operator))
+            if not page_changed:
+                continue
+            stream.operations = rewritten
+            page.replace_contents(stream)
+            changed = True
+        if not changed:
+            return
+        tmp = pdf_path.with_suffix(pdf_path.suffix + ".closepath.tmp")
+        with tmp.open("wb") as handle:
+            writer.write(handle)
+        tmp.replace(pdf_path)
+    except Exception:
+        logger.warning("Could not strip empty PDF closepath operators from %s", pdf_path, exc_info=True)

@@ -380,8 +380,11 @@ class TestGeocodeEndpoint:
             assert resp.status_code == 200, resp.text
             return resp.json()["result"]
 
-        assert not mcp_geocode(c1, "FlakyPeak").get("isError")
-        assert not mcp_geocode(c2, "FlakyPeak").get("isError")
+        first = mcp_geocode(c1, "FlakyPeak")
+        assert first.get("isError") is True
+        assert "provider" in json.dumps(first).lower() or "502" in json.dumps(first)
+        second = mcp_geocode(c2, "FlakyPeak")
+        assert not second.get("isError")
         assert seen == ["FlakyPeak", "FlakyPeak"]
 
     def test_geocode_mock_cache_and_offline_fallback(
@@ -437,14 +440,14 @@ class TestGeocodeEndpoint:
         assert len(r2.json()["results"]) == 1
         assert calls["n"] == 1
 
-        # Offline / network failure returns clean 200 empty results (never 500)
+        # Provider failures are errors, not an empty result list.
         def _offline_get(url, **kwargs):
             raise ConnectionError("network unreachable")
 
         monkeypatch.setattr("gridforge.web.app.httpx.get", _offline_get)
         r_off = client.get("/api/geocode", params={"q": "Freycinet"})
-        assert r_off.status_code == 200
-        assert r_off.json() == {"results": []}
+        assert r_off.status_code == 502
+        assert "unavailable" in r_off.json()["detail"].lower()
 
         # Short query returns empty without network call
         r_short = client.get("/api/geocode", params={"q": "a"})

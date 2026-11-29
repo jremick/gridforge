@@ -51,6 +51,7 @@ from gridforge.geo.crs import (
     compute_atlas_layouts,
     compute_sheet_layout,
     get_utm_to_wgs84_transformer,
+    haversine_km,
     parse_center,
 )
 from gridforge.geo.declination import compute_declination
@@ -72,6 +73,7 @@ from gridforge.web.access import (
 )
 from gridforge.web.auth import (
     OAUTH_STATE_COOKIE_NAME,
+    TURNSTILE_REQUIRED_DETAIL,
     AuthConfig,
     AuthContext,
     AuthManager,
@@ -185,7 +187,10 @@ NOMINATIM_USER_AGENT: str = "gridforge/0.1 (+https://github.com/jremick/gridforg
 _GEOCODE_CACHE_TTL_S: float = 300.0
 _GEOCODE_CACHE_MAX: int = 256
 _geocode_lock = threading.Lock()
-_geocode_cache: OrderedDict[tuple[str, int], tuple[float, list[GeocodeResult]]] = OrderedDict()
+_geocode_cache: OrderedDict[
+    tuple[str, int, tuple[float, float] | None],
+    tuple[float, list[GeocodeResult]],
+] = OrderedDict()
 _GEOCODE_PROVIDER_SLOT = threading.BoundedSemaphore(1)
 
 _ORIG_HTTPX_GET = httpx.get
@@ -448,18 +453,57 @@ _MEDIA_TYPES: dict[str, str] = {
 }
 
 
+def _parse_geocode_near(near: str | None) -> tuple[float, float] | None:
+    """Parse an optional ``lat,lon`` bias. ``None`` means no bias."""
+    if near is None or not str(near).strip():
+        return None
+    try:
+        lat, lon, _mgrs = parse_center(str(near).strip())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="near must be a 'lat,lon' pair inside UTM bounds.",
+        ) from exc
+    return (lat, lon)
+
+
+def _nominatim_viewbox(lat: float, lon: float, delta_deg: float = 0.75) -> str:
+    """Nominatim viewbox ``left,top,right,bottom``. Bias only (``bounded=0``)."""
+    return (
+        f"{lon - delta_deg:.4f},{lat + delta_deg:.4f},"
+        f"{lon + delta_deg:.4f},{lat - delta_deg:.4f}"
+    )
+
+
+def _rank_geocode_results(
+    results: list[GeocodeResult],
+    near: tuple[float, float] | None,
+) -> list[GeocodeResult]:
+    if near is None or len(results) < 2:
+        return results
+    lat, lon = near
+    return sorted(results, key=lambda item: haversine_km(lat, lon, item.lat, item.lon))
+
+
 def _search_nominatim(
     query: str,
     limit: int = 5,
     *,
+    near: tuple[float, float] | None = None,
     on_cache_miss: Callable[[], None] | None = None,
 ) -> list[GeocodeResult]:
-    """Search OSM Nominatim with in-memory LRU/TTL cache and graceful offline fallback."""
+    """Search OSM Nominatim with in-memory LRU/TTL cache.
+
+    Provider failures raise HTTP 502. A genuine empty hit stays an empty list.
+    When the query has three or more words and Nominatim returns nothing, retry
+    once with the first two words (same ``near`` bias).
+    """
     cleaned = query.strip()
     if len(cleaned) < 2:
         return []
 
-    cache_key = (cleaned.lower(), limit)
+    near_key = None if near is None else (round(near[0], 3), round(near[1], 3))
+    cache_key = (cleaned.lower(), limit, near_key)
     now = time.monotonic()
     with _geocode_lock:
         cached = _geocode_cache.get(cache_key)
@@ -480,9 +524,25 @@ def _search_nominatim(
     try:
         if on_cache_miss is not None:
             on_cache_miss()
-        results = _fetch_nominatim(cleaned, limit)
+        results = _fetch_nominatim(cleaned, limit, near=near)
         if results is None:
-            return []
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Geocoding provider unavailable.",
+            )
+        if not results:
+            words = cleaned.split()
+            if len(words) >= 3:
+                shortened = " ".join(words[:2])
+                if shortened.lower() != cleaned.lower():
+                    retry = _fetch_nominatim(shortened, limit, near=near)
+                    if retry is None:
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail="Geocoding provider unavailable.",
+                        )
+                    results = retry
+        results = _rank_geocode_results(results, near)
         with _geocode_lock:
             _geocode_cache[cache_key] = (time.monotonic(), results)
             while len(_geocode_cache) > _GEOCODE_CACHE_MAX:
@@ -492,19 +552,29 @@ def _search_nominatim(
         _GEOCODE_PROVIDER_SLOT.release()
 
 
-def _fetch_nominatim(query: str, limit: int) -> list[GeocodeResult] | None:
+def _fetch_nominatim(
+    query: str,
+    limit: int,
+    *,
+    near: tuple[float, float] | None = None,
+) -> list[GeocodeResult] | None:
     url = os.environ.get("GRIDFORGE_NOMINATIM_URL", NOMINATIM_URL).strip()
+    params = {"format": "jsonv2", "limit": str(limit), "q": query}
+    if near is not None:
+        lat, lon = near
+        params["viewbox"] = _nominatim_viewbox(lat, lon)
+        params["bounded"] = "0"
     try:
         resp = _nominatim_http_get(
             url,
-            params={"format": "jsonv2", "limit": str(limit), "q": query},
+            params=params,
             headers={"User-Agent": NOMINATIM_USER_AGENT, "Accept": "application/json"},
             timeout=5.0,
         )
         resp.raise_for_status()
         payload = resp.json()
     except Exception as exc:
-        logger.debug("Geocode lookup unavailable (%s); returning empty results", type(exc).__name__)
+        logger.debug("Geocode lookup unavailable (%s)", type(exc).__name__)
         return None
 
     if not isinstance(payload, list):
@@ -2450,8 +2520,14 @@ def create_app(
         request: Request,
         q: str = Query(default="", max_length=200),
         limit: int = Query(default=5, ge=1, le=10),
+        near: str | None = Query(
+            default=None,
+            max_length=40,
+            description="Optional 'lat,lon' bias toward the current map. Does not exclude distant matches.",
+        ),
     ) -> GeocodeResponse:
         ctx = auth_manager.resolve_request_context(request, issue_guest_cookie=False)
+        parsed_near = _parse_geocode_near(near)
 
         def on_miss() -> None:
             enforce_and_record_geocode_miss(
@@ -2462,7 +2538,11 @@ def create_app(
                 cfg=limits_config,
             )
 
-        return GeocodeResponse(results=_search_nominatim(q, limit=limit, on_cache_miss=on_miss))
+        if parsed_near is None:
+            results = _search_nominatim(q, limit=limit, on_cache_miss=on_miss)
+        else:
+            results = _search_nominatim(q, limit=limit, near=parsed_near, on_cache_miss=on_miss)
+        return GeocodeResponse(results=results)
 
     @application.post(
         "/api/footprint",
@@ -2684,7 +2764,7 @@ def create_app(
             elif is_form and (content_length is None or content_length > 512 * 1024):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Human verification (Turnstile) is required.",
+                    detail=TURNSTILE_REQUIRED_DETAIL,
                 )
 
         pre_upload_limits_checked = False

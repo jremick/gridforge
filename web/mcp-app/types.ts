@@ -2,7 +2,7 @@ import type { FeatureCollection } from "geojson";
 
 export type PaperSize = "a4" | "letter" | "legal" | "a3";
 export type Orientation = "portrait" | "landscape";
-export type ColorMode = "color" | "bw" | "night-red" | "alpine";
+export type ColorMode = "color" | "bw" | "night-red" | "red-dark" | "alpine";
 export type Units = "metric" | "imperial";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type RFLinkStatus = "CLEAR" | "MARGINAL" | "OBSTRUCTED";

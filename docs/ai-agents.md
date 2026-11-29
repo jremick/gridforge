@@ -23,15 +23,18 @@ GridForge exposes a zero-dependency **Model Context Protocol (MCP)** server (sup
    Even in hosts that do not render MCP App iframes, GridForge's tools return concise natural-language Q&A summaries in `content` text alongside compact Pillow-generated dark-tactical **PNG visual cards** (`ImageContent`, well under the 1 MiB trajectory cap) for footprints, viewsheds, route cards, 760×360 curved-Earth Fresnel charts, and rendered PDF page previews — plus clickable Studio share links and short-lived HMAC-signed artifact download URLs (`?sig=...`).
 3. **Agent-Ready REST API & Discovery:**
    - `GET /llms.txt` — plain-text AI discovery index pointing to `/mcp`, `/api/capabilities`, `/openapi.json`, `/docs`, and CLI `--spec-file`.
-   - `GET /api/capabilities` — machine-readable JSON catalog of supported scales, paper sizes, 4 themes, 6 DEM sources (with vertical datums), regional overlays, RF bands, output formats, installed offline packs, and caller role limits.
+   - `GET /api/capabilities` — machine-readable JSON catalog of supported scales, paper sizes, cartography themes (`color`, `bw`, `night-red`, `red-dark`, `alpine`), 6 DEM sources (with vertical datums), regional overlays, RF bands, output formats, installed offline packs, and caller role limits.
    - `GET /openapi.json` — complete OpenAPI 3.x schema with `CreateJobRequest` and `StripPlanRequest` JSON/multipart request bodies, `BearerAuth`, and optional `servers` URL (`GRIDFORGE_PUBLIC_URL`).
 
 ---
 
 ## Quick Setup by Client
 
+> **Note on hosted GridMaps authentication:**
+> On a hosted deployment (`GRIDFORGE_AUTH_MODE=hosted`, including gridmaps.net), anonymous guests cannot call expensive tools. `render_map`, `compute_viewshed`, `analyze_rf_link`, DEM-backed ruler metrics, and share creation require either a browser Turnstile token on the REST routes or a personal access token (`Authorization: Bearer gf_...`) for MCP and other non-browser clients. Turnstile stays on those anonymous paths. Local `GRIDFORGE_AUTH_MODE=none` is unchanged: those tools run without a token.
+>
 > **Note on Rendering Jobs (`render_map`):**
-> Instant analysis tools (`answer_location_briefing`, `geocode_place`, `preview_footprint`, `analyze_rf_link`, `compute_viewshed`, `measure_route`, `plan_strip_atlas`, `list_packs`, `get_capabilities`, `create_share_link`) run directly inside the web/MCP process with no background worker required. To render 300–600 DPI PDFs and offline device exports (`render_map`), connect to either:
+> Instant analysis tools (`answer_location_briefing`, `geocode_place`, `preview_footprint`, `measure_route`, `plan_strip_atlas`, `list_packs`, `get_capabilities`) run directly inside the web/MCP process with no background worker required. `analyze_rf_link` and `compute_viewshed` also run in-process, but on hosted GridMaps they are not anonymous. To render 300–600 DPI PDFs and offline device exports (`render_map`), connect to either:
 > - Your local self-hosted stack (`docker compose -f docker-compose.ghcr.yml up -d` → `http://127.0.0.1:8080/mcp`), **or**
 > - A remote hosted GridForge / GridMaps deployment (`https://<your-domain>/mcp` with a `gf_...` Bearer API key).
 
@@ -259,11 +262,11 @@ With Bearer authentication against a hosted instance:
 | `answer_location_briefing` | Interactive `briefing` + Footprint PNG card | Accepts a place name, `"lat,lon"`, or MGRS string (plus optional `question`, `scale`, `paper`, `orientation`, `color_mode`, `grid_cols`, `grid_rows`). Geocodes if needed, computes UTM footprint & WMM2025 declination, recommends regional LiDAR DEM/overlays & matching packs, and returns prose + PNG + GeoJSON. |
 | `geocode_place` | Interactive `geocode` result picker | Searches places via `GET /api/geocode`; clicking any result in the MCP App jumps straight to a full location briefing. |
 | `preview_footprint` | Interactive `briefing` + Footprint PNG card | Computes true-scale local UTM footprint (`1×1`–`3×3`), 1 km MGRS grid GeoJSON, and WMM2025 declination via `POST /api/footprint`. |
-| `analyze_rf_link` | Interactive `rf_link` Fresnel chart + 760×360 PNG | Models curved-Earth ($k = 4/3$) LOS, 1st Fresnel & 60% clearance, FSPL (dB), and True/Grid/Mag bearings + NATO mils via `POST /api/rf-link-profile`. Supports live band/antenna-height recalculation in the widget. |
-| `compute_viewshed` | Interactive `viewshed` map + Viewshed PNG card | Computes GDAL terrain-masked RF/LOS coverage polygon, visible area (km²), observer elevation, and dashed range ring via `POST /api/viewshed-preview`. |
+| `analyze_rf_link` | Interactive `rf_link` Fresnel chart + 760×360 PNG | Models curved-Earth ($k = 4/3$) LOS, 1st Fresnel & 60% clearance, FSPL (dB), and True/Grid/Mag bearings + NATO mils via `POST /api/rf-link-profile`. On hosted GridMaps this route requires a `gf_...` Bearer token (or a browser Turnstile token on REST). |
+| `compute_viewshed` | Interactive `viewshed` map + Viewshed PNG card | Computes GDAL terrain-masked RF/LOS coverage polygon, visible area (km²), observer elevation, and dashed range ring via `POST /api/viewshed-preview`. On hosted GridMaps this requires a `gf_...` Bearer token (or a browser Turnstile token on REST). It does not run anonymously. |
 | `measure_route` | Interactive `route` map & table + Route PNG card | Computes waypoint leg distances, True/Grid/Mag azimuths, NATO mils, and DEM slope/elevation metrics via `POST /api/route-metrics` or `POST /api/ruler-metrics`. |
 | `plan_strip_atlas` | Interactive `route` strip-sheet planner | Fits minimum-count true-scale UTM strip sheets (`S1..Sn`) along a GeoJSON track via `POST /api/strip-plan`. |
-| `render_map` | Interactive `render` sheet viewer + Page 1 PNG | Submits `POST /api/jobs` (`wait=true` default, configurable `timeout_s`) supporting scales `1:10k`–`1:50k`, 4 themes, 300–600 DPI, multi-sheet grids, overlays, waypoints, viewsheds, RF links, tactical graphics, supplements, and all offline device exports. Returns clickable signed download URLs and Studio share link. |
+| `render_map` | Interactive `render` sheet viewer + Page 1 PNG | Submits `POST /api/jobs` (`wait=true` default, configurable `timeout_s`) supporting scales `1:10k`–`1:50k`, the cartography themes, 300–600 DPI, multi-sheet grids, overlays, waypoints, viewsheds, RF links, tactical graphics, supplements, and all offline device exports. On hosted GridMaps send `Authorization: Bearer gf_...`. Returns clickable signed download URLs and Studio share link. |
 | `get_job_status` | Interactive `render` viewer + optional Page 1 PNG | Fetches job status, stage, progress, artifacts (with `signed_download_url`), and page list via `GET /api/jobs/{job_id}`. |
 | `get_job_page_preview` | `ImageContent` (PNG) | Fetches any rasterized PDF page (`/api/jobs/{job_id}/pages/{page}.png?width=...`, 240–2400 px) so the model can visually inspect page 2+ (RF Link Cards, Route Cards, Atlas Index Covers, Calibration Sheets). |
 | `create_share_link` | Text + Share URL | Creates a read-only server-backed Studio snapshot link (`/?share=<token>`) via `POST /api/shares`. |

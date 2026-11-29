@@ -39,11 +39,17 @@ class Orientation(str, Enum):
 
 
 class ColorMode(str, Enum):
-    """Cartographic color theme mode."""
+    """Cartographic color theme mode.
+
+    ``night-red`` stays the red-headlamp-safe print palette (low-red ink on white)
+    so existing API and MCP callers keep the same sheet. ``red-dark`` is the
+    true Night-Red theme: dark ground and red-dominant ink.
+    """
 
     COLOR = "color"
     BW = "bw"
     NIGHT_RED = "night-red"
+    RED_DARK = "red-dark"
     ALPINE = "alpine"
 
 

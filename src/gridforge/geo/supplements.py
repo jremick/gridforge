@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from pypdf import PdfWriter
 
 from gridforge.config import BBox, DeclinationInfo, SheetLayout, Units
+from gridforge.geo.crs import utm_zone_label
 from gridforge.geo.strip_atlas import (
     KM_TO_MILES,
     METERS_TO_FEET,
@@ -1027,7 +1028,7 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
             summary_y + 1.0,
             inner_w - 10.0,
             5.0,
-            f"SCALE 1:{layout.spec.scale:,}  |  UTM ZONE {layout.utm_zone}{layout.utm_hemisphere} (EPSG:{layout.utm_epsg})  |  "
+            f"SCALE 1:{layout.spec.scale:,}  |  {utm_zone_label(layout.utm_zone, layout.utm_hemisphere).upper()} (EPSG:{layout.utm_epsg})  |  "
             f"{decl.model_name} ({decl.decimal_year:.1f}): Decl {abs(decl.magnetic_declination_deg):.1f}° {decl_dir}, "
             f"G-M {abs(decl.gm_angle_deg):.1f}° {gm_dir} ({round(abs(decl.gm_angle_mils))} mils)",
             pt=7.0,
@@ -1348,7 +1349,7 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
                 tbl_y - 5.5,
                 tbl_w,
                 4.8,
-                f"STRIP ATLAS SHEET INDEX  ({strip_plan.sheet_count} {sheet_word}  |  1:{strip_plan.scale:,}  |  UTM {strip_plan.utm_zone}{strip_plan.utm_hemisphere} EPSG:{strip_plan.utm_epsg})",
+                f"STRIP ATLAS SHEET INDEX  ({strip_plan.sheet_count} {sheet_word}  |  1:{strip_plan.scale:,}  |  {utm_zone_label(strip_plan.utm_zone, strip_plan.utm_hemisphere).upper()} EPSG:{strip_plan.utm_epsg})",
                 pt=7.2,
                 bold=True,
                 color_hex=ink,

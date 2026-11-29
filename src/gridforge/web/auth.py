@@ -35,6 +35,14 @@ from gridforge.web.schemas import (
 
 logger = logging.getLogger(__name__)
 
+# Kept as one sentence so existing clients that match "Human verification (Turnstile) is required."
+# still recognise the 403. The rest tells non-browser callers how to authenticate.
+TURNSTILE_REQUIRED_DETAIL = (
+    "Human verification (Turnstile) is required. "
+    "Non-browser API and MCP clients cannot complete this check; "
+    "create a personal access token in Studio and send Authorization: Bearer gf_..."
+)
+
 GUEST_COOKIE_NAME = "gf_guest"
 SESSION_COOKIE_NAME = "gf_session"
 OAUTH_STATE_COOKIE_NAME = "gf_oauth_state"
@@ -817,7 +825,7 @@ class AuthManager:
         if not token:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Human verification (Turnstile) is required.",
+                detail=TURNSTILE_REQUIRED_DETAIL,
             )
 
         assert self.config.turnstile_secret_key is not None

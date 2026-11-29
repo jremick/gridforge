@@ -3116,6 +3116,12 @@ details[open] > .gf-section-summary .gf-chevron-icon {
   background: var(--accent-red);
 }
 
+.gf-job-wait-hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
 .gf-job-metrics {
   display: flex;
   flex-wrap: wrap;

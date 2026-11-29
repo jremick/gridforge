@@ -22,6 +22,32 @@ from gridforge.config import (
 MIN_UTM_LAT: float = -80.0
 MAX_UTM_LAT: float = 84.0
 
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in kilometres between two WGS 84 points."""
+    radius_km = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlmb = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) ** 2
+    return 2 * radius_km * math.asin(min(1.0, math.sqrt(a)))
+
+
+def utm_zone_label(zone: int, hemisphere: str) -> str:
+    """Unambiguous UTM zone text.
+
+    ``55S`` is also MGRS grid-zone designator 55, latitude band S (32°N–40°N).
+    Sheets in WGS 84 / UTM south (for example EPSG:32755) print ``UTM Zone 55 South``.
+    """
+    hemi = str(hemisphere or "").strip().upper()
+    if hemi == "S":
+        side = "South"
+    elif hemi == "N":
+        side = "North"
+    else:
+        side = hemi or "?"
+    return f"UTM Zone {int(zone)} {side}"
+
 # 20 MGRS latitude bands from 80°S to 84°N (omits I and O; X spans 72°N..84°N).
 _MGRS_LAT_BANDS: str = "CDEFGHJKLMNPQRSTUVWX"
 

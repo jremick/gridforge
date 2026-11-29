@@ -5,6 +5,20 @@ All notable changes to **GridForge** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Night-Red (`red-dark`)** is a dark-ground, red-dominant theme for night use under red light. The existing `night-red` id remains the red-headlamp-safe print palette (blue/slate ink on white) so current API and MCP callers render the same sheet. Studio, capabilities, and MCP labels now match each palette.
+
+### Fixed
+
+- Vicmap class-7 4WD tracks use a haloed dash and a colour separated from index contours in every theme.
+- Exported PDFs drop empty curved-label closepath operators that made poppler warn `No current point in closepath`.
+- Render progress reports the fetch that is still running at 19% after the first of DEM or OSM finishes, and stays strictly increasing. Studio announces job completion or failure, catches the elapsed counter up when the tab returns, and keeps polling if a session refresh fails.
+- Geocoding can bias toward the current map, retries a long miss with its first two words, returns 502 when the provider fails, and MCP no longer silently picks a far-away same-name place. UTM zones print as `UTM Zone 55 South`.
+- Hosted guest MCP and REST Turnstile 403s tell non-browser callers to send `Authorization: Bearer gf_...`. Guest short-share sends the Turnstile token. Turnstile stays required on anonymous render and viewshed routes.
+
 ## [1.8.0] - 2026-11-28
 
 Major **GridForge Studio** UI/UX and information-architecture redesign introducing a warm-paper **Daylight** theme alongside Dark mode, an upward-expanding **Outputs** drawer that reclaims sidebar scrolling space, auto-matched regional overlay tabs, self-hosted `IBM Plex` typography, unified inline SVG iconography, responsive mobile ergonomics, interactive MCP App theme parity, and a production **MapLibre GL JS v6** Web Worker bundling fix.

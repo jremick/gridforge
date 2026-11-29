@@ -419,7 +419,10 @@ class CreateJobRequest(BaseModel):
     )
     paper: PaperSize = Field(default=PaperSize.A4, description="Physical print paper size (a4, letter, legal, a3).")
     orientation: Orientation = Field(default=Orientation.PORTRAIT, description="Page orientation (portrait or landscape).")
-    color_mode: ColorMode = Field(default=ColorMode.COLOR, description="Cartography theme: color, bw, night-red, or alpine.")
+    color_mode: ColorMode = Field(
+        default=ColorMode.COLOR,
+        description="Cartography theme: color, bw, night-red (red-light-safe print), red-dark (Night-Red), or alpine.",
+    )
     units: Units = Field(default=Units.METRIC, description="Elevation and scale bar units (metric or imperial).")
     title: str | None = Field(default=None, max_length=120, description="Optional map sheet title printed in the collar.")
     date_iso: str | None = Field(
