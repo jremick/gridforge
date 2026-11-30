@@ -154,7 +154,8 @@ def _assemble_supplemental_pages(
     atlas_title: str | None = None,
 ) -> Path:
     """Build requested Atlas Index Cover, Elevation Profile, Route Card, and 100 mm Calibration pages and merge."""
-    bw = spec.color_mode == ColorMode.BW
+    bw = spec.color_mode in (ColorMode.BW, ColorMode.NIGHT_RED)
+    dark = spec.color_mode == ColorMode.RED_DARK
     front_pages: list[Path] = []
     back_pages: list[Path] = []
     supp_dir = tmp_dir / "supplements"
@@ -211,6 +212,7 @@ def _assemble_supplemental_pages(
                     overlap_pct=atlas_overlap_pct,
                     route_utm=route_utm,
                     bw=bw,
+                    dark=dark,
                 ),
                 idx_pdf,
             )
@@ -224,7 +226,7 @@ def _assemble_supplemental_pages(
         batch_tasks.append(
             (
                 "elevation-profile",
-                _build_elevation_profile_payload(profile, strip_plan, anchor_layout, bw=bw),
+                _build_elevation_profile_payload(profile, strip_plan, anchor_layout, bw=bw, dark=dark),
                 elev_pdf,
             )
         )
@@ -243,7 +245,7 @@ def _assemble_supplemental_pages(
         batch_tasks.append(
             (
                 "route-card",
-                _build_route_card_payload(route_metrics, anchor_layout, anchor_declination, bw=bw),
+                _build_route_card_payload(route_metrics, anchor_layout, anchor_declination, bw=bw, dark=dark),
                 card_pdf,
             )
         )
@@ -265,7 +267,7 @@ def _assemble_supplemental_pages(
             batch_tasks.append(
                 (
                     "rf-link-card",
-                    _build_rf_link_card_payload(rf_profiles, anchor_layout, bw=bw),
+                    _build_rf_link_card_payload(rf_profiles, anchor_layout, bw=bw, dark=dark),
                     rf_pdf,
                 )
             )
@@ -282,6 +284,7 @@ def _assemble_supplemental_pages(
                     anchor_layout.page_height_mm,
                     spec.scale,
                     bw=bw,
+                    dark=dark,
                 ),
                 cal_pdf,
             )

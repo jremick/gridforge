@@ -6,14 +6,16 @@ extent so 1 km MGRS grid lines measure exact physical spacing with a protractor.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date
 import logging
 import os
 from pathlib import Path
 from typing import Any
 
+import pypdf
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ContentStream
+from pypdf.generic import ContentStream, NameObject, StreamObject
 
 from gridforge.config import (
     AU_STATE_TRAIL_OVERLAY_KINDS,
@@ -544,6 +546,7 @@ def _add_scale_bar(
     col_w_mm: float,
     scale: int,
     imperial: bool,
+    dark: bool = False,
 ) -> Any:
     from qgis.core import (
         Qgis,
@@ -578,10 +581,10 @@ def _add_scale_bar(
     bar.setHeight(1.9)
     bar.setBoxContentSpace(0.5)
     bar.setLabelBarSpace(0.8)
-    bar.setTextFormat(_make_label_format(5.4, "#1A1A1A", bold=False))
-    bar.setFillColor(QColor("#1A1A1A"))
-    bar.setFillColor2(QColor("#FFFFFF"))
-    bar.setLineColor(QColor("#1A1A1A"))
+    bar.setTextFormat(_make_label_format(5.4, "#FFD2D2" if dark else "#1A1A1A", bold=False))
+    bar.setFillColor(QColor("#FF5252" if dark else "#1A1A1A"))
+    bar.setFillColor2(QColor("#2A1014" if dark else "#FFFFFF"))
+    bar.setLineColor(QColor("#FF6B6B" if dark else "#1A1A1A"))
     bar.setLineWidth(0.22)
     print_layout.addLayoutItem(bar)
     bar.update()
@@ -639,11 +642,22 @@ def _render_compact_map_key(
 ) -> None:
     """Draw a deterministic, non-overlapping vector cartographic key legend in Col 4."""
     bw = _is_bw(color_mode)
+    dark = color_mode == ColorMode.RED_DARK
     regional = (workspace.regional_overlays or {}) if workspace is not None else {}
     carto = workspace.layout.spec.carto if workspace is not None else None
 
+    key_bg = "#1A0B0E" if dark else "#FFFFFF"
+    key_border = "#C94848" if dark else "#333333"
+    key_title = "#FFD2D2" if dark else "#111111"
+    key_label = "#FFD2D2" if dark else "#111111"
+    key_rule = "#7A2A32" if dark else "#888888"
+    key_meta_rule = "#7A2A32" if dark else "#BBBBBB"
+    key_meta_primary = "#E8A0A0" if dark else "#333333"
+    key_meta_secondary = "#C47878" if dark else "#555555"
+    key_swatch_outline = "#FFD2D2" if dark else "#111111"
+
     # Outer box frame
-    _add_rect(print_layout, x_mm, y_mm, w_mm, h_mm, fill_hex="#FFFFFF", stroke_hex="#333333", stroke_mm=0.20)
+    _add_rect(print_layout, x_mm, y_mm, w_mm, h_mm, fill_hex=key_bg, stroke_hex=key_border, stroke_mm=0.20)
 
     # Box header
     _add_label(
@@ -654,12 +668,12 @@ def _render_compact_map_key(
         w_mm - 2.4,
         2.8,
         size_pt=5.6,
-        color_hex="#111111",
+        color_hex=key_title,
         bold=True,
         halign="center",
         valign="center",
     )
-    _add_line(print_layout, x_mm + 1.0, y_mm + 3.4, x_mm + w_mm - 1.0, y_mm + 3.4, color_hex="#888888", width_mm=0.14)
+    _add_line(print_layout, x_mm + 1.0, y_mm + 3.4, x_mm + w_mm - 1.0, y_mm + 3.4, color_hex=key_rule, width_mm=0.14)
 
     sx1 = x_mm + 1.5
     sx2 = x_mm + 7.6
@@ -750,13 +764,13 @@ def _render_compact_map_key(
     ry = _ry(idx); idx += 1
     _add_line(print_layout, sx1, ry, sx2, ry, color_hex=_pal(color_mode, "motorway_casing"), width_mm=1.0)
     _add_line(print_layout, sx1 + 0.15, ry, sx2 - 0.15, ry, color_hex=_pal(color_mode, "primary_fill"), width_mm=0.60)
-    _add_label(print_layout, "Major Road", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Major Road", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Secondary / Minor Road
     ry = _ry(idx); idx += 1
     _add_line(print_layout, sx1, ry, sx2, ry, color_hex=_pal(color_mode, "tertiary_casing"), width_mm=0.68)
-    _add_line(print_layout, sx1 + 0.15, ry, sx2 - 0.15, ry, color_hex="#FFFFFF", width_mm=0.38)
-    _add_label(print_layout, "Minor Road", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_line(print_layout, sx1 + 0.15, ry, sx2 - 0.15, ry, color_hex=_pal(color_mode, "tertiary_fill"), width_mm=0.38)
+    _add_label(print_layout, "Minor Road", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Track / Trail
     ry = _ry(idx); idx += 1
@@ -770,7 +784,7 @@ def _render_compact_map_key(
         width_mm=0.28,
         dash_vector=[1.4, 0.8],
     )
-    _add_label(print_layout, "Track / Trail", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Track / Trail", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Railway (line + tiny ticks)
     ry = _ry(idx); idx += 1
@@ -778,7 +792,7 @@ def _render_compact_map_key(
     _add_line(print_layout, sx1, ry, sx2, ry, color_hex=rail_c, width_mm=0.26)
     for tx in (sx1 + 1.3, sx1 + 3.0, sx1 + 4.7):
         _add_line(print_layout, tx, ry - 0.55, tx, ry + 0.55, color_hex=rail_c, width_mm=0.20)
-    _add_label(print_layout, "Railway", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Railway", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Water / Stream
     ry = _ry(idx); idx += 1
@@ -798,18 +812,18 @@ def _render_compact_map_key(
         _add_rect(print_layout, sx1, ry - 0.7, 2.4, 1.4, fill_hex="#FFFFFF", stroke_hex="#1A1A1A", stroke_mm=0.18)
         _add_line(print_layout, sx1 + 0.2, ry, sx1 + 2.2, ry, color_hex="#666666", width_mm=0.12)
         _add_line(print_layout, sx1 + 3.0, ry, sx2, ry, color_hex="#1A1A1A", width_mm=0.35)
-    _add_label(print_layout, "Water / Stream", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Water / Stream", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Index / Minor Contour
     ry = _ry(idx); idx += 1
     _add_line(print_layout, sx1, ry - 0.3, sx2, ry - 0.3, color_hex=_pal(color_mode, "contour_idx"), width_mm=0.30)
     _add_line(print_layout, sx1, ry + 0.4, sx2, ry + 0.4, color_hex=_pal(color_mode, "contour_minor"), width_mm=0.14)
-    _add_label(print_layout, "Index / Contour", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Index / Contour", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: MGRS 1 km Grid
     ry = _ry(idx); idx += 1
     _add_line(print_layout, sx1, ry, sx2, ry, color_hex=_pal(color_mode, "grid_1km"), width_mm=0.20)
-    _add_label(print_layout, "MGRS 1 km Grid", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "MGRS 1 km Grid", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Peak & Building
     ry = _ry(idx); idx += 1
@@ -824,7 +838,7 @@ def _render_compact_map_key(
         stroke_hex=_pal(color_mode, "building_stroke"),
         stroke_mm=0.10,
     )
-    _add_label(print_layout, "Peak / Building", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+    _add_label(print_layout, "Peak / Building", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Power / Pipeline (when active)
     if has_infra:
@@ -833,7 +847,7 @@ def _render_compact_map_key(
         _add_line(print_layout, sx1, ry, sx2, ry, color_hex=pwr_c, width_mm=0.18)
         for tx in (sx1 + 1.8, sx1 + 4.2):
             _add_line(print_layout, tx, ry - 0.5, tx, ry + 0.5, color_hex=pwr_c, width_mm=0.18)
-        _add_label(print_layout, "Power / Pipe", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "Power / Pipe", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Active US Regional Overlay (FEMA Flood / FAA Towers)
     if has_us_row:
@@ -845,7 +859,7 @@ def _render_compact_map_key(
                 ry - 0.65,
                 2.5,
                 1.3,
-                fill_hex="#DCEEFF" if not bw else "#FFFFFF",
+                fill_hex=_pal(color_mode, "fema_bg") if dark else ("#DCEEFF" if not bw else "#FFFFFF"),
                 stroke_hex=_pal(color_mode, "fema_stroke"),
                 stroke_mm=0.18,
             )
@@ -864,7 +878,7 @@ def _render_compact_map_key(
             _add_line(print_layout, tx, ry - 0.75, tx - 0.6, ry + 0.65, color_hex=tw_c, width_mm=0.22)
             _add_line(print_layout, tx, ry - 0.75, tx + 0.6, ry + 0.65, color_hex=tw_c, width_mm=0.22)
         tag = "Flood / Tower" if (has_fema and has_towers) else ("FEMA Flood" if has_fema else "FAA Obstacle")
-        _add_label(print_layout, tag, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, tag, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Active AU Regional Overlays (CAPAD Parks/IPA, Outback Bore/Water, Airfield/Homestead)
     if has_au_row:
@@ -889,7 +903,7 @@ def _render_compact_map_key(
                 1.2,
                 1.2,
                 fill_hex=_pal(color_mode, "au_bore") if has_au_hydro else _pal(color_mode, "accent_blue"),
-                stroke_hex="#1A1A1A",
+                stroke_hex=key_swatch_outline,
                 stroke_mm=0.14,
             )
         if has_au_parks and (has_au_hydro or has_au_aviation):
@@ -900,7 +914,7 @@ def _render_compact_map_key(
             au_tag = "Airfield / Stn"
         else:
             au_tag = "Bore / Waterpt"
-        _add_label(print_layout, au_tag, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, au_tag, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: US/CA Public Lands & Wilderness Areas
     if has_public_lands:
@@ -912,7 +926,7 @@ def _render_compact_map_key(
             ry - 0.58,
             6.0,
             1.16,
-            fill_hex="#E2F0E8" if not bw else "#FFFFFF",
+            fill_hex="#2A1418" if dark else ("#E2F0E8" if not bw else "#FFFFFF"),
             stroke_hex=pl_c,
             stroke_mm=0.14,
         )
@@ -926,7 +940,7 @@ def _render_compact_map_key(
             width_mm=0.38,
             dash_vector=[1.6, 0.7],
         )
-        _add_label(print_layout, "Public Lands / Park", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "Public Lands / Park", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Pan-Australia State Fire Trails, NZ DOC, or North America USFS/NPS/CanVec Trails
     if has_state_or_regional_trails:
@@ -943,7 +957,7 @@ def _render_compact_map_key(
         )
         _add_triangle(print_layout, sx1 + 4.5, ry - 0.68, 1.35, fill_hex=_pal(color_mode, "poi_hut"))
         tr_lbl = "Fire Trl / Hut / Trig" if has_au_state_trails else "Tracks / Huts / Trigs"
-        _add_label(print_layout, tr_lbl, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, tr_lbl, lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Slope-Angle Shading (Avalanche >30 deg)
     if has_slope:
@@ -965,10 +979,10 @@ def _render_compact_map_key(
                 sw_w,
                 1.16,
                 fill_hex=sw_hex,
-                stroke_hex="#444444",
+                stroke_hex="#7A2A32" if dark else "#444444",
                 stroke_mm=0.08,
             )
-        _add_label(print_layout, "Slope 30/35/45°+", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "Slope 30/35/45°+", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: RF / Line-of-Sight Viewshed Coverage
     if has_viewshed:
@@ -998,10 +1012,10 @@ def _render_compact_map_key(
             1.10,
             1.10,
             fill_hex=_pal(color_mode, "viewshed_obs"),
-            stroke_hex="#111111",
+            stroke_hex=key_swatch_outline,
             stroke_mm=0.14,
         )
-        _add_label(print_layout, "LOS / RF Viewshed", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "LOS / RF Viewshed", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Tactical Graphics (Range Rings, Bearing Lines, Sectors / AOIs)
     if has_tactical:
@@ -1026,7 +1040,7 @@ def _render_compact_map_key(
             stroke_hex=_pal(color_mode, "tactical_ring"),
             stroke_mm=0.22,
         )
-        _add_label(print_layout, "Tactical Markup", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "Tactical Markup", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Row: Custom Tactical Waypoints & Route Legs
     if has_waypoints:
@@ -1049,13 +1063,13 @@ def _render_compact_map_key(
             1.10,
             1.10,
             fill_hex=wp_c,
-            stroke_hex="#111111",
+            stroke_hex=key_swatch_outline,
             stroke_mm=0.14,
         )
-        _add_label(print_layout, "Waypoints / Route", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, valign="center")
+        _add_label(print_layout, "Waypoints / Route", lbl_x, ry - 1.05, lbl_w, 2.1, size_pt=lbl_pt, color_hex=key_label, valign="center")
 
     # Sheet Metadata footer inside Key Box
-    _add_line(print_layout, x_mm + 1.0, meta_divider_y, x_mm + w_mm - 1.0, meta_divider_y, color_hex="#BBBBBB", width_mm=0.14)
+    _add_line(print_layout, x_mm + 1.0, meta_divider_y, x_mm + w_mm - 1.0, meta_divider_y, color_hex=key_meta_rule, width_mm=0.14)
     mode_tags = {
         ColorMode.COLOR: "COLOR",
         ColorMode.BW: "B&W PRINT",
@@ -1072,7 +1086,7 @@ def _render_compact_map_key(
         w_mm - 2.0,
         2.15,
         size_pt=4.5,
-        color_hex="#333333",
+        color_hex=key_meta_primary,
         halign="center",
         valign="center",
     )
@@ -1085,7 +1099,7 @@ def _render_compact_map_key(
         w_mm - 2.0,
         2.1,
         size_pt=4.3,
-        color_hex="#555555",
+        color_hex=key_meta_secondary,
         bold=True,
         halign="center",
         valign="center",
@@ -1108,7 +1122,7 @@ def _format_attribution_footer(attributions: list[str]) -> str:
     return " | ".join(ordered)
 
 
-def _render_fold_marks(print_layout: Any, layout: SheetLayout) -> None:
+def _render_fold_marks(print_layout: Any, layout: SheetLayout, *, dark: bool = False) -> None:
     """Draw exact 4.0 mm corner crop & midpoint fold/join registration hairlines outside the neatline."""
     ox1 = layout.frame_x_mm - 0.8
     oy1 = layout.frame_y_mm - 0.8
@@ -1116,7 +1130,9 @@ def _render_fold_marks(print_layout: Any, layout: SheetLayout) -> None:
     oy2 = layout.frame_y_mm + layout.frame_height_mm + 0.8
     gap = 1.4
     arm = 4.0
-    mark_c = "#222222"
+    mark_c = "#C94848" if dark else "#222222"
+    mid_c = "#8A3238" if dark else "#555555"
+    lbl_c = "#B85C5C" if dark else "#666666"
     w_mm = 0.20
 
     # Four L-shaped corner registration crop marks (strictly clear of header, collar, and MGRS ticks)
@@ -1137,14 +1153,14 @@ def _render_fold_marks(print_layout: Any, layout: SheetLayout) -> None:
     # Subtle margin midpoint fold/join micro-ticks on left, right, and bottom paper edges
     mid_y = layout.frame_y_mm + layout.frame_height_mm / 2.0
     mid_x = layout.frame_x_mm + layout.frame_width_mm / 2.0
-    _add_line(print_layout, 1.0, mid_y, 4.2, mid_y, color_hex="#555555", width_mm=0.18)
+    _add_line(print_layout, 1.0, mid_y, 4.2, mid_y, color_hex=mid_c, width_mm=0.18)
     _add_line(
         print_layout,
         layout.page_width_mm - 4.2,
         mid_y,
         layout.page_width_mm - 1.0,
         mid_y,
-        color_hex="#555555",
+        color_hex=mid_c,
         width_mm=0.18,
     )
     _add_line(
@@ -1153,7 +1169,7 @@ def _render_fold_marks(print_layout: Any, layout: SheetLayout) -> None:
         layout.page_height_mm - 1.6,
         mid_x,
         layout.page_height_mm - 0.3,
-        color_hex="#555555",
+        color_hex=mid_c,
         width_mm=0.18,
     )
     _add_label(
@@ -1164,7 +1180,7 @@ def _render_fold_marks(print_layout: Any, layout: SheetLayout) -> None:
         10.2,
         2.0,
         size_pt=3.6,
-        color_hex="#666666",
+        color_hex=lbl_c,
         halign="left",
         valign="top",
     )
@@ -1206,6 +1222,7 @@ def _configure_locked_map_item(
     *,
     background_hex: str | None,
     frame_enabled: bool,
+    frame_stroke_hex: str = "#1A1A1A",
 ) -> Any:
     from qgis.core import (
         QgsCoordinateReferenceSystem,
@@ -1247,7 +1264,7 @@ def _configure_locked_map_item(
     map_item.setFrameEnabled(frame_enabled)
     if frame_enabled:
         map_item.setFrameStrokeWidth(QgsLayoutMeasurement(0.42, QgsUnitTypes.LayoutMillimeters))
-        map_item.setFrameStrokeColor(QColor("#1A1A1A"))
+        map_item.setFrameStrokeColor(QColor(frame_stroke_hex))
 
     print_layout.addLayoutItem(map_item)
     return map_item
@@ -1263,6 +1280,7 @@ def build_print_layout(
     Returns ``(print_layout, map_item)``.
     """
     from qgis.core import (
+        QgsFillSymbol,
         QgsLayoutSize,
         QgsPrintLayout,
         QgsUnitTypes,
@@ -1271,12 +1289,21 @@ def build_print_layout(
     layout = workspace.layout
     spec = layout.spec
     mgrs_meta = workspace.mgrs_meta
+    is_dark = spec.color_mode == ColorMode.RED_DARK
+    collar_ink = "#FFD2D2" if is_dark else "#111111"
+    collar_ink_sub = "#E8A0A0" if is_dark else "#1A1A1A"
+    collar_ink_mid = "#E8A0A0" if is_dark else "#222222"
+    collar_ink_muted = "#D48888" if is_dark else "#333333"
+    collar_border = "#C94848" if is_dark else "#1A1A1A"
+    collar_divider = "#C94848" if is_dark else "#222222"
+    collar_rule = "#7A2A32" if is_dark else "#999999"
+    collar_fallback_stroke = "#7A2A32" if is_dark else "#888888"
 
     print_layout = QgsPrintLayout(project)
     print_layout.initializeDefaults()
     print_layout.setName("GridForge Sheet")
 
-    # 1. Exact physical page size in millimeters
+    # 1. Exact physical page size in millimeters (+ dark paper ground for Night-Red)
     page = print_layout.pageCollection().page(0)
     page.setPageSize(
         QgsLayoutSize(
@@ -1285,12 +1312,18 @@ def build_print_layout(
             QgsUnitTypes.LayoutMillimeters,
         )
     )
+    bg_hex = map_background_hex(spec.color_mode)
+    if is_dark:
+        page.setPageStyleSymbol(
+            QgsFillSymbol.createSimple(
+                {"color": bg_hex, "style": "solid", "outline_style": "no"}
+            )
+        )
 
     # 2. Dual-stack true-scale UTM map frames:
-    #    - Bottom map: background + landcover + Multiply hillshade (clean 300 DPI shaded relief)
+    #    - Bottom map: background + landcover + hillshade (clean 300 DPI shaded relief)
     #    - Top map: transparent pure-vector stack (water, contours, roads, points, MGRS grid, overlays)
     top_vector_layers, bottom_blended_layers = _split_base_and_vector_layers(ordered_layers)
-    bg_hex = map_background_hex(spec.color_mode)
 
     if bottom_blended_layers and top_vector_layers:
         _configure_locked_map_item(
@@ -1306,6 +1339,7 @@ def build_print_layout(
             top_vector_layers,
             background_hex=None,
             frame_enabled=True,
+            frame_stroke_hex=collar_border,
         )
     else:
         map_item = _configure_locked_map_item(
@@ -1314,6 +1348,7 @@ def build_print_layout(
             ordered_layers,
             background_hex=bg_hex,
             frame_enabled=True,
+            frame_stroke_hex=collar_border,
         )
 
     # Crisp double neatline outer border (0.8 mm outside map frame)
@@ -1324,13 +1359,13 @@ def build_print_layout(
         layout.frame_width_mm + 1.6,
         layout.frame_height_mm + 1.6,
         fill_hex="transparent",
-        stroke_hex="#1A1A1A",
+        stroke_hex=collar_border,
         stroke_mm=0.20,
     )
 
     # Optional edge-overlap corner crop & margin fold/join registration marks for multi-sheet atlases
     if spec.show_fold_marks:
-        _render_fold_marks(print_layout, layout)
+        _render_fold_marks(print_layout, layout, dark=is_dark)
 
     # 3. Top Header Band (y = 1.4 .. 7.6 mm, strictly above top tick labels)
     fx = layout.frame_x_mm
@@ -1362,7 +1397,7 @@ def build_print_layout(
         left_w,
         6.2,
         size_pt=8.8 if len(title_text) <= 28 else 7.4,
-        color_hex="#111111",
+        color_hex=collar_ink,
         bold=True,
         halign="left",
         valign="center",
@@ -1375,7 +1410,7 @@ def build_print_layout(
         center_w,
         6.2,
         size_pt=8.5,
-        color_hex="#111111",
+        color_hex=collar_ink,
         bold=True,
         halign="center",
         valign="center",
@@ -1388,7 +1423,7 @@ def build_print_layout(
         right_w,
         6.2,
         size_pt=6.3 if len(right_header) > 40 else 7.0,
-        color_hex="#1A1A1A",
+        color_hex=collar_ink_sub,
         bold=bool(theme_suffix),
         halign="right",
         valign="center",
@@ -1401,7 +1436,7 @@ def build_print_layout(
     # 5. Bottom Collar Band (non-overlapping 4-column layout adapting cleanly to A4/Letter/Legal/A3)
     f_bottom = layout.frame_y_mm + layout.frame_height_mm
     divider_y = f_bottom + 6.7
-    _add_line(print_layout, fx, divider_y, fx + fw, divider_y, color_hex="#222222", width_mm=0.30)
+    _add_line(print_layout, fx, divider_y, fx + fw, divider_y, color_hex=collar_divider, width_mm=0.30)
 
     collar_y = f_bottom + 7.6
     collar_h = 31.8  # ends at f_bottom + 39.4 mm
@@ -1422,7 +1457,7 @@ def build_print_layout(
     if workspace.declination_svg.is_file():
         _add_svg_picture(print_layout, workspace.declination_svg, x_col1, collar_y, w_col1, collar_h)
     else:
-        _add_rect(print_layout, x_col1, collar_y, w_col1, collar_h, stroke_hex="#888888", stroke_mm=0.2)
+        _add_rect(print_layout, x_col1, collar_y, w_col1, collar_h, stroke_hex=collar_fallback_stroke, stroke_mm=0.2)
 
     # Col 2: Scale Title + Metric Scale Bar + Imperial Scale Bar + Contour/Datum Info
     _add_label(
@@ -1433,7 +1468,7 @@ def build_print_layout(
         w_col2,
         3.2,
         size_pt=7.2,
-        color_hex="#111111",
+        color_hex=collar_ink,
         bold=True,
         halign="center",
         valign="center",
@@ -1446,6 +1481,7 @@ def build_print_layout(
         col_w_mm=w_col2,
         scale=spec.scale,
         imperial=False,
+        dark=is_dark,
     )
     _add_scale_bar(
         print_layout,
@@ -1455,6 +1491,7 @@ def build_print_layout(
         col_w_mm=w_col2,
         scale=spec.scale,
         imperial=True,
+        dark=is_dark,
     )
 
     _add_label(
@@ -1465,7 +1502,7 @@ def build_print_layout(
         w_col2,
         3.0,
         size_pt=5.8,
-        color_hex="#111111",
+        color_hex=collar_ink,
         bold=True,
         halign="center",
         valign="center",
@@ -1479,7 +1516,7 @@ def build_print_layout(
         w_col2,
         2.8,
         size_pt=5.4,
-        color_hex="#222222",
+        color_hex=collar_ink_mid,
         halign="center",
         valign="center",
     )
@@ -1491,7 +1528,7 @@ def build_print_layout(
         w_col2,
         2.8,
         size_pt=5.2,
-        color_hex="#333333",
+        color_hex=collar_ink_muted,
         halign="center",
         valign="center",
     )
@@ -1500,7 +1537,7 @@ def build_print_layout(
     if workspace.grid_ref_svg.is_file():
         _add_svg_picture(print_layout, workspace.grid_ref_svg, x_col3, collar_y, w_col3, collar_h)
     else:
-        _add_rect(print_layout, x_col3, collar_y, w_col3, collar_h, stroke_hex="#888888", stroke_mm=0.2)
+        _add_rect(print_layout, x_col3, collar_y, w_col3, collar_h, stroke_hex=collar_fallback_stroke, stroke_mm=0.2)
 
     # Col 4: Compact Cartographic Key Legend + Sheet Info
     date_str = spec.date_iso or date.today().isoformat()
@@ -1517,7 +1554,7 @@ def build_print_layout(
 
     # 6. Bottom-most Mandatory Attribution Footer Band (adaptive sizing for US overlays)
     footer_rule_y = f_bottom + 40.0
-    _add_line(print_layout, fx, footer_rule_y, fx + fw, footer_rule_y, color_hex="#999999", width_mm=0.15)
+    _add_line(print_layout, fx, footer_rule_y, fx + fw, footer_rule_y, color_hex=collar_rule, width_mm=0.15)
     footer_text = _format_attribution_footer(workspace.attributions)
     if len(footer_text) <= 220:
         footer_pt = 5.0
@@ -1533,7 +1570,7 @@ def build_print_layout(
         fw,
         max(6.2, layout.page_height_mm - footer_rule_y - 1.1),
         size_pt=footer_pt,
-        color_hex="#333333",
+        color_hex=collar_ink_muted,
         halign="left",
         valign="top",
     )
@@ -1579,6 +1616,71 @@ def export_layout_to_pdf(
     return output_pdf
 
 
+def _dense_pypdf_parse_context() -> Any:
+    """Expand pypdf 7.x content-stream token budget for dense multi-megabyte vector topo PDFs."""
+    apply_cfg = getattr(pypdf, "apply_configuration", None)
+    if callable(apply_cfg):
+        return apply_cfg(stream_parsing_work_maximum_count=50_000_000)
+    return nullcontext()
+
+
+def _strip_stream_orphan_closepaths(stream_obj: Any, writer: PdfWriter) -> tuple[ContentStream | None, bool]:
+    """Return ``(rewritten_stream, changed)`` after dropping ``h`` ops with no current point."""
+    stream = ContentStream(stream_obj, writer)
+    rewritten: list[tuple[list[Any], bytes]] = []
+    has_point = False
+    changed = False
+    for operands, operator in stream.operations:
+        if operator in _PATH_START_OPS:
+            has_point = True
+        elif operator in _PATH_PAINT_OPS:
+            has_point = False
+        elif operator == b"h" and not has_point:
+            changed = True
+            continue
+        rewritten.append((operands, operator))
+    if not changed:
+        return None, False
+    stream.operations = rewritten
+    return stream, True
+
+
+def _strip_form_xobjects(resources: Any, writer: PdfWriter, seen: set[int]) -> bool:
+    """Recursively strip orphan closepaths from any nested PDF Form XObjects."""
+    if resources is None:
+        return False
+    res_obj = resources.get_object() if hasattr(resources, "get_object") else resources
+    if not hasattr(res_obj, "get"):
+        return False
+    xobjs = res_obj.get("/XObject")
+    if xobjs is None:
+        return False
+    xobjs = xobjs.get_object() if hasattr(xobjs, "get_object") else xobjs
+    if not hasattr(xobjs, "values"):
+        return False
+
+    any_changed = False
+    for ref in list(xobjs.values()):
+        obj = ref.get_object() if hasattr(ref, "get_object") else ref
+        obj_id = id(obj)
+        if obj_id in seen or not isinstance(obj, StreamObject):
+            continue
+        seen.add(obj_id)
+        if obj.get("/Subtype") != NameObject("/Form"):
+            continue
+        rewritten, changed = _strip_stream_orphan_closepaths(obj, writer)
+        if changed and rewritten is not None:
+            obj.set_data(rewritten.get_data())
+            if hasattr(obj, "flate_encode"):
+                encoded = obj.flate_encode()
+                obj._data = encoded._data
+                obj[NameObject("/Filter")] = NameObject("/FlateDecode")
+            any_changed = True
+        if _strip_form_xobjects(obj.get("/Resources"), writer, seen):
+            any_changed = True
+    return any_changed
+
+
 def _strip_orphan_closepaths(pdf_path: Path) -> None:
     """Drop ``h`` operators that have no current point.
 
@@ -1586,40 +1688,30 @@ def _strip_orphan_closepaths(pdf_path: Path) -> None:
     (typically a space). Poppler reports ``No current point in closepath``.
     A lone ``f`` with an empty path is a no-op and is left in place.
     """
+    tmp = pdf_path.with_suffix(pdf_path.suffix + ".closepath.tmp")
     try:
-        reader = PdfReader(str(pdf_path))
-        writer = PdfWriter(clone_from=reader)
-        changed = False
-        for page in writer.pages:
-            contents = page.get_contents()
-            if contents is None:
-                continue
-            stream = ContentStream(contents, writer)
-            rewritten: list[tuple[list[Any], bytes]] = []
-            has_point = False
-            page_changed = False
-            for operands, operator in stream.operations:
-                if operator in _PATH_START_OPS:
-                    has_point = True
-                elif operator in _PATH_PAINT_OPS:
-                    has_point = False
-                elif operator == b"h" and not has_point:
-                    page_changed = True
-                    continue
-                rewritten.append((operands, operator))
-            if not page_changed:
-                continue
-            stream.operations = rewritten
-            page.replace_contents(stream)
-            # replace_contents writes the decoded stream. Recompress so a dense
-            # QGIS sheet does not grow several times just to drop an empty `h`.
-            page.compress_content_streams()
-            changed = True
-        if not changed:
-            return
-        tmp = pdf_path.with_suffix(pdf_path.suffix + ".closepath.tmp")
-        with tmp.open("wb") as handle:
-            writer.write(handle)
-        tmp.replace(pdf_path)
+        with _dense_pypdf_parse_context():
+            reader = PdfReader(str(pdf_path))
+            writer = PdfWriter(clone_from=reader)
+            changed = False
+            seen_xobjs: set[int] = set()
+            for page in writer.pages:
+                contents = page.get_contents()
+                if contents is not None:
+                    rewritten, page_changed = _strip_stream_orphan_closepaths(contents, writer)
+                    if page_changed and rewritten is not None:
+                        page.replace_contents(rewritten)
+                        # replace_contents writes the decoded stream. Recompress so a dense
+                        # QGIS sheet does not grow several times just to drop an empty `h`.
+                        page.compress_content_streams()
+                        changed = True
+                if _strip_form_xobjects(page.get("/Resources"), writer, seen_xobjs):
+                    changed = True
+            if not changed:
+                return
+            with tmp.open("wb") as handle:
+                writer.write(handle)
+            tmp.replace(pdf_path)
     except Exception:
+        tmp.unlink(missing_ok=True)
         logger.warning("Could not strip empty PDF closepath operators from %s", pdf_path, exc_info=True)

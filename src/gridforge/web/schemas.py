@@ -192,6 +192,7 @@ class GeocodeResult(BaseModel):
     lat: float
     lon: float
     type: str = "place"
+    importance: float | None = None
 
 
 class GeocodeResponse(BaseModel):

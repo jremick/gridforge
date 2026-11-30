@@ -269,7 +269,7 @@ With Bearer authentication against a hosted instance:
 | `render_map` | Interactive `render` sheet viewer + Page 1 PNG | Submits `POST /api/jobs` (`wait=true` default, configurable `timeout_s`) supporting scales `1:10k`–`1:50k`, the cartography themes, 300–600 DPI, multi-sheet grids, overlays, waypoints, viewsheds, RF links, tactical graphics, supplements, and all offline device exports. On hosted GridMaps send `Authorization: Bearer gf_...`. Returns clickable signed download URLs and Studio share link. |
 | `get_job_status` | Interactive `render` viewer + optional Page 1 PNG | Fetches job status, stage, progress, artifacts (with `signed_download_url`), and page list via `GET /api/jobs/{job_id}`. |
 | `get_job_page_preview` | `ImageContent` (PNG) | Fetches any rasterized PDF page (`/api/jobs/{job_id}/pages/{page}.png?width=...`, 240–2400 px) so the model can visually inspect page 2+ (RF Link Cards, Route Cards, Atlas Index Covers, Calibration Sheets). |
-| `create_share_link` | Text + Share URL | Creates a read-only server-backed Studio snapshot link (`/?share=<token>`) via `POST /api/shares`. |
+| `create_share_link` | Text + Share URL | Creates a read-only server-backed Studio snapshot link (`/?share=<token>`) via `POST /api/shares`. On hosted GridMaps this requires a `gf_...` Bearer token (or a browser Turnstile token on REST). |
 | `list_packs` | Interactive `packs` browser | Lists installed air-gapped offline packs (`GET /api/packs`) and the 29 curated regional pack presets (`GET /api/packs/regions`). |
 | `get_capabilities` | Structured JSON + summary | Returns full server capabilities, scales, themes, DEM sources, overlays, RF bands, output formats, and caller quotas via `GET /api/capabilities`. |
 

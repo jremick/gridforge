@@ -534,6 +534,18 @@ def _static_capabilities_fallback(packs_count: int = 0) -> dict[str, Any]:
 
 
 _AMBIGUOUS_GEOCODE_KM = 500.0
+_DOMINANT_IMPORTANCE_MIN = 0.45
+_DOMINANT_IMPORTANCE_GAP = 0.15
+
+
+def _parse_geocode_importance(item: dict[str, Any]) -> float | None:
+    raw = item.get("importance")
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def geocode_result_span_km(results: list[dict[str, Any]]) -> float:
@@ -555,6 +567,35 @@ def geocode_result_span_km(results: list[dict[str, Any]]) -> float:
     return span
 
 
+def has_ambiguous_distant_matches(results: list[dict[str, Any]]) -> bool:
+    """Return True when distant (>500 km) hits genuinely compete with ``results[0]``.
+
+    Allows a clearly dominant place (for example Melbourne, Australia over
+    Melbourne, Florida when Nominatim importance is >= 0.45 and leads distant
+    hits by >= 0.15) while refusing genuinely ambiguous same-name places such
+    as Talbotville (Ontario vs Victoria) or results lacking importance scores.
+    """
+    if len(results) < 2:
+        return False
+    origin = results[0]
+    imp0 = _parse_geocode_importance(origin)
+    for other in results[1:]:
+        dist = haversine_km(
+            float(origin["lat"]),
+            float(origin["lon"]),
+            float(other["lat"]),
+            float(other["lon"]),
+        )
+        if dist <= _AMBIGUOUS_GEOCODE_KM:
+            continue
+        imp_other = _parse_geocode_importance(other)
+        if imp0 is None or imp_other is None:
+            return True
+        if imp0 < _DOMINANT_IMPORTANCE_MIN or (imp0 - imp_other) < _DOMINANT_IMPORTANCE_GAP:
+            return True
+    return False
+
+
 def select_geocode_result(
     results: list[dict[str, Any]],
     near: tuple[float, float] | None,
@@ -569,7 +610,7 @@ def select_geocode_result(
             results,
             key=lambda item: haversine_km(lat, lon, float(item["lat"]), float(item["lon"])),
         )
-    if geocode_result_span_km(results) > _AMBIGUOUS_GEOCODE_KM:
+    if has_ambiguous_distant_matches(results):
         listed = ", ".join(
             f"{item.get('short_name') or item.get('display_name')} "
             f"({float(item['lat']):.2f}, {float(item['lon']):.2f})"
@@ -660,6 +701,7 @@ class GridForgeMCPServer:
                     "type": "object",
                     "properties": {
                         "location": {"type": "string", "description": "Optional starting place name, 'lat,lon', or MGRS."},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias when location is a place name."},
                         "scale": {"type": "integer", "enum": scale_enum, "description": "Optional starting map scale."},
                         "paper": {"type": "string", "enum": paper_enum, "description": "Optional paper size."},
                         "color_mode": {"type": "string", "enum": mode_enum, "description": "Optional cartography theme."},
@@ -1932,7 +1974,7 @@ class GridForgeMCPServer:
         results = list(data.get("results") or [])
         title = f"Geocode: {query}"
         summary = f"Found {len(results)} match(es) for '{query}'."
-        distant = not near_raw and geocode_result_span_km(results) > _AMBIGUOUS_GEOCODE_KM
+        distant = not near_raw and has_ambiguous_distant_matches(results)
         if distant:
             summary = (
                 f"Found {len(results)} distant match(es) for '{query}'. "

@@ -1285,6 +1285,18 @@ export function buildCliCommand(state: AppFormState): CliCopyResult {
   return { command: args.join(" ") };
 }
 
+export function formatUtmZone(
+  zone: number,
+  hemisphere: "N" | "S"
+): string {
+  return `${zone} ${hemisphere === "S" ? "South" : "North"}`;
+}
+
+export function formatColorModeLabel(mode: string): string {
+  const match = COLOR_MODE_OPTIONS.find((opt) => opt.value === mode);
+  return match ? match.label : mode;
+}
+
 export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, "&amp;")

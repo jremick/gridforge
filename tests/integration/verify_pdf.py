@@ -688,6 +688,32 @@ def _query_pdfinfo_dimensions_mm(pdf_path: Path) -> tuple[float, float] | None:
     return (w_pt * PT_TO_MM, h_pt * PT_TO_MM)
 
 
+def _query_pdftoppm_closepath_warnings(pdf_path: Path, page_number_1based: int = 1) -> list[str] | None:
+    """Return poppler ``closepath`` stderr lines for a page via ``pdftoppm``, or ``None`` if unavailable."""
+    pdftoppm = shutil.which("pdftoppm")
+    if not pdftoppm:
+        return None
+    proc = subprocess.run(
+        [
+            pdftoppm,
+            "-png",
+            "-r",
+            "36",
+            "-f",
+            str(page_number_1based),
+            "-l",
+            str(page_number_1based),
+            "-singlefile",
+            str(pdf_path),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    return [line.strip() for line in (proc.stderr or "").splitlines() if "closepath" in line.lower()]
+
+
 def _query_pdftotext(pdf_path: Path) -> str | None:
     """Extract text via `pdftotext` if installed (useful diagnostic cross-check)."""
     pdftotext = shutil.which("pdftotext")
@@ -932,7 +958,20 @@ def verify_pdf(
     elif resolved_page_idx == 0:
         warnings.append("pdfinfo binary not found on PATH; skipped pdfinfo cross-check.")
 
-    # 2. Vector geometry extraction & MGRS 1 km grid spacing / orthogonality check
+    # 2. Poppler closepath syntax warning check (QGIS curved-label halo regression guard)
+    closepath_warnings = _query_pdftoppm_closepath_warnings(path, page_number_1based=resolved_page_idx + 1)
+    if closepath_warnings is not None:
+        cp_ok = len(closepath_warnings) == 0
+        checks["poppler_no_orphan_closepath"] = cp_ok
+        if not cp_ok:
+            errors.append(
+                f"Poppler reported {len(closepath_warnings)} closepath warning(s) on page "
+                f"{resolved_page_idx + 1}: {closepath_warnings[0]}"
+            )
+    else:
+        warnings.append("pdftoppm binary not found on PATH; skipped poppler closepath check.")
+
+    # 3. Vector geometry extraction & MGRS 1 km grid spacing / orthogonality check
     with _dense_vector_pypdf_context():
         vectors = _extract_pdf_vectors(reader, resolved_page_idx)
         raw_text = page.extract_text() or ""

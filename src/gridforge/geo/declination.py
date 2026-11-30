@@ -264,14 +264,23 @@ def render_declination_svg(
     info: DeclinationInfo,
     output_svg: Path,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render a crisp, self-contained TC 3-25.26 declination diagram SVG for collar embedding."""
     output_svg.parent.mkdir(parents=True, exist_ok=True)
 
-    ink = "#000000" if bw else "#111111"
-    muted = "#222222" if bw else "#444444"
-    rule_stroke = "#111111" if bw else "#888888"
-    bg_fill = "#FFFFFF"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        rule_stroke = "#7A2A32"
+        border_stroke = "#C94848"
+        bg_fill = "#1A0B0E"
+    else:
+        ink = "#000000" if bw else "#111111"
+        muted = "#222222" if bw else "#444444"
+        rule_stroke = "#111111" if bw else "#888888"
+        border_stroke = ink
+        bg_fill = "#FFFFFF"
     font = "Liberation Sans, DejaVu Sans, sans-serif"
 
     # Diagram geometry (left panel).
@@ -359,7 +368,7 @@ def render_declination_svg(
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<svg xmlns="http://www.w3.org/2000/svg" width="225" height="148" viewBox="0 0 225 148">',
         f'  <rect x="0.75" y="0.75" width="223.5" height="146.5" rx="1.5" '
-        f'fill="{bg_fill}" stroke="{ink}" stroke-width="1.0"/>',
+        f'fill="{bg_fill}" stroke="{border_stroke}" stroke-width="1.0"/>',
         # Left panel: North prongs
         f'  <line x1="{cx:.2f}" y1="{cy:.2f}" x2="{gn_tip[0]:.2f}" y2="{gn_tip[1]:.2f}" '
         f'stroke="{ink}" stroke-width="1.35"/>',
@@ -409,7 +418,7 @@ def render_declination_svg(
         f'  <text x="120.0" y="102.0" font-family="{font}" font-size="5.8" '
         f'fill="{muted}">{escape(f"Annual Change: {annual_str}")}</text>',
         # Bottom strip: TC 3-25.26 Azimuth Conversion
-        f'  <line x1="6.0" y1="111.0" x2="219.0" y2="111.0" stroke="{ink}" stroke-width="0.75"/>',
+        f'  <line x1="6.0" y1="111.0" x2="219.0" y2="111.0" stroke="{border_stroke}" stroke-width="0.75"/>',
         f'  <text x="112.5" y="120.5" font-family="{font}" font-size="6.0" '
         f'font-weight="bold" text-anchor="middle" fill="{ink}">AZIMUTH CONVERSION (TC 3-25.26)</text>',
         f'  <text x="112.5" y="131.0" font-family="{font}" font-size="6.4" '
@@ -427,14 +436,27 @@ def render_grid_ref_box_svg(
     mgrs_meta: MGRSGridMeta,
     layout: SheetLayout,
     output_svg: Path,
+    dark: bool = False,
 ) -> Path:
     """Render a military-style MGRS Grid Reference Box SVG for print collar embedding."""
     output_svg.parent.mkdir(parents=True, exist_ok=True)
 
-    ink = "#111111"
-    muted = "#444444"
-    rule_stroke = "#888888"
-    bg_fill = "#FFFFFF"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        rule_stroke = "#7A2A32"
+        border_stroke = "#C94848"
+        banner_bg = "#4A121A"
+        banner_fg = "#FFD2D2"
+        bg_fill = "#1A0B0E"
+    else:
+        ink = "#111111"
+        muted = "#444444"
+        rule_stroke = "#888888"
+        border_stroke = ink
+        banner_bg = ink
+        banner_fg = "#FFFFFF"
+        bg_fill = "#FFFFFF"
     font = "Liberation Sans, DejaVu Sans, sans-serif"
 
     squares_display = " / ".join(mgrs_meta.square_ids_100km)
@@ -469,14 +491,14 @@ def render_grid_ref_box_svg(
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<svg xmlns="http://www.w3.org/2000/svg" width="215" height="148" viewBox="0 0 215 148">',
         f'  <rect x="0.75" y="0.75" width="213.5" height="146.5" rx="1.5" '
-        f'fill="{bg_fill}" stroke="{ink}" stroke-width="1.0"/>',
+        f'fill="{bg_fill}" stroke="{border_stroke}" stroke-width="1.0"/>',
         # Header banner
-        f'  <rect x="1.0" y="1.0" width="213.0" height="19.0" fill="{ink}"/>',
+        f'  <rect x="1.0" y="1.0" width="213.0" height="19.0" fill="{banner_bg}"/>',
         f'  <text x="107.5" y="13.5" font-family="{font}" font-size="7.6" '
-        f'font-weight="bold" text-anchor="middle" fill="#FFFFFF">MGRS GRID REFERENCE BOX</text>',
+        f'font-weight="bold" text-anchor="middle" fill="{banner_fg}">MGRS GRID REFERENCE BOX</text>',
         # Row 1: GZD (left) | 100,000m Square ID (right)
-        f'  <line x1="107.5" y1="20.0" x2="107.5" y2="66.0" stroke="{ink}" stroke-width="0.75"/>',
-        f'  <line x1="1.0" y1="66.0" x2="214.0" y2="66.0" stroke="{ink}" stroke-width="0.75"/>',
+        f'  <line x1="107.5" y1="20.0" x2="107.5" y2="66.0" stroke="{border_stroke}" stroke-width="0.75"/>',
+        f'  <line x1="1.0" y1="66.0" x2="214.0" y2="66.0" stroke="{border_stroke}" stroke-width="0.75"/>',
         f'  <text x="54.25" y="31.5" font-family="{font}" font-size="5.7" '
         f'font-weight="bold" text-anchor="middle" fill="{muted}">GRID ZONE DESIGNATION</text>',
         f'  <text x="54.25" y="54.0" font-family="{font}" font-size="16.0" '

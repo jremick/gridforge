@@ -181,12 +181,14 @@ def _build_calibration_payload(
     scale: int,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> dict[str, Any]:
     return {
         "page_width_mm": float(page_width_mm),
         "page_height_mm": float(page_height_mm),
         "scale": int(scale),
         "bw": bool(bw),
+        "dark": bool(dark),
     }
 
 
@@ -196,12 +198,14 @@ def _build_route_card_payload(
     declination: DeclinationInfo,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> dict[str, Any]:
     return {
         "metrics": json.loads(metrics.model_dump_json()),
         "layout": json.loads(layout.model_dump_json()),
         "declination": json.loads(declination.model_dump_json()),
         "bw": bool(bw),
+        "dark": bool(dark),
     }
 
 
@@ -211,12 +215,14 @@ def _build_elevation_profile_payload(
     layout: SheetLayout,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> dict[str, Any]:
     return {
         "profile": json.loads(profile.model_dump_json()),
         "strip_plan": json.loads(strip_plan.model_dump_json()) if strip_plan is not None else None,
         "layout": json.loads(layout.model_dump_json()),
         "bw": bool(bw),
+        "dark": bool(dark),
     }
 
 
@@ -231,6 +237,7 @@ def _build_atlas_index_payload(
     overlap_pct: float = 0.0,
     route_utm: list[tuple[float, float]] | None = None,
     bw: bool = False,
+    dark: bool = False,
 ) -> dict[str, Any]:
     if not sheets:
         raise ValueError("render_atlas_index_pdf() requires at least one sheet.")
@@ -259,6 +266,7 @@ def _build_atlas_index_payload(
         "overlap_pct": float(overlap_pct),
         "route_utm": [[float(x), float(y)] for x, y in route_utm] if route_utm else None,
         "bw": bool(bw),
+        "dark": bool(dark),
     }
 
 
@@ -267,6 +275,7 @@ def _build_rf_link_card_payload(
     layout: SheetLayout,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> dict[str, Any]:
     if not profiles:
         raise ValueError("render_rf_link_card_pdf() requires at least one RF link profile.")
@@ -282,6 +291,7 @@ def _build_rf_link_card_payload(
         "profiles": serialized,
         "layout": json.loads(layout.model_dump_json()),
         "bw": bool(bw),
+        "dark": bool(dark),
     }
 
 
@@ -292,11 +302,12 @@ def render_calibration_pdf(
     output_pdf: Path,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render an exact 100.00 mm / 4.00 in Scale Calibration & MGRS Romer PDF page."""
     return _spawn_supplement_worker(
         "calibration",
-        _build_calibration_payload(page_width_mm, page_height_mm, scale, bw=bw),
+        _build_calibration_payload(page_width_mm, page_height_mm, scale, bw=bw, dark=dark),
         output_pdf,
     )
 
@@ -308,14 +319,10 @@ def render_route_card_pdf(
     output_pdf: Path,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render a military Tactical Route Card & Waypoint Log PDF page."""
-    payload = {
-        "metrics": json.loads(metrics.model_dump_json()),
-        "layout": json.loads(layout.model_dump_json()),
-        "declination": json.loads(declination.model_dump_json()),
-        "bw": bool(bw),
-    }
+    payload = _build_route_card_payload(metrics, layout, declination, bw=bw, dark=dark)
     return _spawn_supplement_worker("route-card", payload, output_pdf)
 
 
@@ -326,14 +333,10 @@ def render_elevation_profile_pdf(
     output_pdf: Path,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render a Route Overview & Elevation Profile PDF page (with optional strip index table)."""
-    payload = {
-        "profile": json.loads(profile.model_dump_json()),
-        "strip_plan": json.loads(strip_plan.model_dump_json()) if strip_plan is not None else None,
-        "layout": json.loads(layout.model_dump_json()),
-        "bw": bool(bw),
-    }
+    payload = _build_elevation_profile_payload(profile, strip_plan, layout, bw=bw, dark=dark)
     return _spawn_supplement_worker("elevation-profile", payload, output_pdf)
 
 
@@ -349,42 +352,25 @@ def render_atlas_index_pdf(
     route_utm: list[tuple[float, float]] | None = None,
     output_pdf: Path,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render an exact-mm pure-vector Atlas Overview & Sheet Index Cover Page.
 
     Works seamlessly for both Grid Atlases (``A1..C3``) and GPX/GeoJSON Strip Atlases
     (``S1..Sn``). Accepts either ``AtlasIndexSheet`` or ``StripSheetPlan`` entries.
     """
-    if not sheets:
-        raise ValueError("render_atlas_index_pdf() requires at least one sheet.")
-
-    normalized: list[AtlasIndexSheet] = []
-    for idx, sh in enumerate(sheets, start=1):
-        if isinstance(sh, AtlasIndexSheet):
-            normalized.append(sh)
-        else:
-            normalized.append(
-                AtlasIndexSheet(
-                    sheet_id=sh.sheet_id,
-                    page_number=int(getattr(sh, "index", idx)) + 1,
-                    center_lat=float(sh.center_lat),
-                    center_lon=float(sh.center_lon),
-                    center_mgrs_10m=str(sh.center_mgrs_10m),
-                    utm_bbox=sh.utm_bbox,
-                )
-            )
-
-    payload = {
-        "sheets": [json.loads(s.model_dump_json()) for s in normalized],
-        "page_width_mm": float(page_width_mm),
-        "page_height_mm": float(page_height_mm),
-        "scale": int(scale),
-        "utm_epsg": int(utm_epsg),
-        "title": str(title or "GRIDFORGE ATLAS"),
-        "overlap_pct": float(overlap_pct),
-        "route_utm": [[float(x), float(y)] for x, y in route_utm] if route_utm else None,
-        "bw": bool(bw),
-    }
+    payload = _build_atlas_index_payload(
+        sheets,
+        page_width_mm=page_width_mm,
+        page_height_mm=page_height_mm,
+        scale=scale,
+        utm_epsg=utm_epsg,
+        title=title,
+        overlap_pct=overlap_pct,
+        route_utm=route_utm,
+        bw=bw,
+        dark=dark,
+    )
     return _spawn_supplement_worker("atlas-index", payload, output_pdf)
 
 
@@ -394,25 +380,10 @@ def render_rf_link_card_pdf(
     output_pdf: Path,
     *,
     bw: bool = False,
+    dark: bool = False,
 ) -> Path:
     """Render an exact-mm pure-vector RF / Line-of-Sight Link Budget & Fresnel Profile Card."""
-    if not profiles:
-        raise ValueError("render_rf_link_card_pdf() requires at least one RF link profile.")
-
-    serialized: list[dict[str, Any]] = []
-    for p in profiles:
-        if isinstance(p, BaseModel):
-            serialized.append(json.loads(p.model_dump_json()))
-        elif isinstance(p, dict):
-            serialized.append(dict(p))
-        else:
-            raise TypeError(f"Unsupported RF link profile entry: {type(p)!r}")
-
-    payload = {
-        "profiles": serialized,
-        "layout": json.loads(layout.model_dump_json()),
-        "bw": bool(bw),
-    }
+    payload = _build_rf_link_card_payload(profiles, layout, bw=bw, dark=dark)
     return _spawn_supplement_worker("rf-link-card", payload, output_pdf)
 
 
@@ -700,10 +671,20 @@ def _render_calibration_in_process(spec: dict[str, Any], output_pdf: Path) -> No
     page_h = float(spec["page_height_mm"])
     scale = int(spec["scale"])
     bw = bool(spec.get("bw", False))
+    dark = bool(spec.get("dark", False))
 
-    ink = "#000000" if bw else "#111820"
-    muted = "#333333" if bw else "#4B5563"
-    accent = "#000000" if bw else "#1B4F72"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        accent = "#FF4A4A"
+        header_bg = "#4A121A"
+        header_fg = "#FFD2D2"
+    else:
+        ink = "#000000" if bw else "#111820"
+        muted = "#333333" if bw else "#4B5563"
+        accent = "#000000" if bw else "#1B4F72"
+        header_bg = ink
+        header_fg = "#FFFFFF"
 
     writer = _setup_pdf_writer(output_pdf, page_w, page_h)
     painter = QPainter()
@@ -711,15 +692,17 @@ def _render_calibration_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         raise RuntimeError(f"Failed to start QPainter for '{output_pdf}'.")
 
     try:
+        if dark:
+            painter.fillRect(QRectF(0.0, 0.0, _px(page_w), _px(page_h)), QColor("#14080B"))
         margin = 12.0
         inner_w = page_w - 2.0 * margin
 
         # Crisp page border
-        painter.setPen(_make_pen(ink, 0.35))
+        painter.setPen(_make_pen("#C94848" if dark else ink, 0.35))
         painter.drawRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(page_h - 2.0 * margin)))
 
         # Header banner
-        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(ink))
+        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(header_bg))
         _draw_text_box(
             painter,
             margin + 4.0,
@@ -729,7 +712,7 @@ def _render_calibration_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             f"PRINTER SCALE VERIFICATION & MGRS ROMER SHEET  |  ACTIVE SCALE 1:{scale:,}",
             pt=9.5,
             bold=True,
-            color_hex="#FFFFFF",
+            color_hex=header_fg,
         )
 
         # Verification instructions
@@ -971,6 +954,7 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
     layout = SheetLayout.model_validate(spec["layout"])
     decl = DeclinationInfo.model_validate(spec["declination"])
     bw = bool(spec.get("bw", False))
+    dark = bool(spec.get("dark", False))
 
     page_w = layout.page_width_mm
     page_h = layout.page_height_mm
@@ -978,10 +962,20 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
     dist_unit = "mi" if is_imp else "km"
     elev_unit = "ft" if is_imp else "m"
 
-    ink = "#000000" if bw else "#111820"
-    muted = "#333333" if bw else "#4B5563"
-    stripe = "#F2F2F2" if bw else "#F5F7FA"
-    border = "#222222" if bw else "#94A3B8"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        stripe = "#220D12"
+        border = "#A83840"
+        header_bg = "#4A121A"
+        header_fg = "#FFD2D2"
+    else:
+        ink = "#000000" if bw else "#111820"
+        muted = "#333333" if bw else "#4B5563"
+        stripe = "#F2F2F2" if bw else "#F5F7FA"
+        border = "#222222" if bw else "#94A3B8"
+        header_bg = ink
+        header_fg = "#FFFFFF"
 
     writer = _setup_pdf_writer(output_pdf, page_w, page_h)
     painter = QPainter()
@@ -989,15 +983,17 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
         raise RuntimeError(f"Failed to start QPainter for '{output_pdf}'.")
 
     try:
+        if dark:
+            painter.fillRect(QRectF(0.0, 0.0, _px(page_w), _px(page_h)), QColor("#14080B"))
         margin = 12.0
         inner_w = page_w - 2.0 * margin
         title = layout.spec.title or f"SHEET {layout.gzd}"
 
-        painter.setPen(_make_pen(ink, 0.35))
+        painter.setPen(_make_pen("#C94848" if dark else ink, 0.35))
         painter.drawRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(page_h - 2.0 * margin)))
 
         # Header banner
-        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(ink))
+        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(header_bg))
         _draw_text_box(
             painter,
             margin + 4.0,
@@ -1007,7 +1003,7 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
             f"TACTICAL ROUTE CARD & WAYPOINT LOG  —  {title.upper()}",
             pt=9.5,
             bold=True,
-            color_hex="#FFFFFF",
+            color_hex=header_fg,
         )
 
         # Declination & G-M conversion bar
@@ -1070,12 +1066,12 @@ def _render_route_card_in_process(spec: dict[str, Any], output_pdf: Path) -> Non
         ]
 
         row_h = 8.0
-        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(ink))
+        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(header_bg))
         cx = tbl_x
         for hdr, frac, align in cols:
             cw = tbl_w * frac
             _draw_text_box(
-                painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=6.4, bold=True, color_hex="#FFFFFF", align=align
+                painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=6.4, bold=True, color_hex=header_fg, align=align
             )
             cx += cw
 
@@ -1172,6 +1168,7 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
     )
     layout = SheetLayout.model_validate(spec["layout"])
     bw = bool(spec.get("bw", False))
+    dark = bool(spec.get("dark", False))
 
     page_w = layout.page_width_mm
     page_h = layout.page_height_mm
@@ -1181,13 +1178,26 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
     dist_unit = "mi" if is_imp else "km"
     elev_unit = "ft" if is_imp else "m"
 
-    ink = "#000000" if bw else "#111820"
-    muted = "#333333" if bw else "#4B5563"
-    stripe = "#F2F2F2" if bw else "#F5F7FA"
-    fill_col = "#DCDCDC" if bw else "#CFE3C8"
-    line_col = "#000000" if bw else "#245A34"
-    accent = "#000000" if bw else "#B83B28"
-    border = "#222222" if bw else "#94A3B8"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        stripe = "#220D12"
+        fill_col = "#4D161E"
+        line_col = "#FF5A5A"
+        accent = "#FF7A50"
+        border = "#A83840"
+        header_bg = "#4A121A"
+        header_fg = "#FFD2D2"
+    else:
+        ink = "#000000" if bw else "#111820"
+        muted = "#333333" if bw else "#4B5563"
+        stripe = "#F2F2F2" if bw else "#F5F7FA"
+        fill_col = "#DCDCDC" if bw else "#CFE3C8"
+        line_col = "#000000" if bw else "#245A34"
+        accent = "#000000" if bw else "#B83B28"
+        border = "#222222" if bw else "#94A3B8"
+        header_bg = ink
+        header_fg = "#FFFFFF"
 
     writer = _setup_pdf_writer(output_pdf, page_w, page_h)
     painter = QPainter()
@@ -1195,15 +1205,17 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
         raise RuntimeError(f"Failed to start QPainter for '{output_pdf}'.")
 
     try:
+        if dark:
+            painter.fillRect(QRectF(0.0, 0.0, _px(page_w), _px(page_h)), QColor("#14080B"))
         margin = 12.0
         inner_w = page_w - 2.0 * margin
         title = layout.spec.title or f"ROUTE STRIP ATLAS ({layout.gzd})"
 
-        painter.setPen(_make_pen(ink, 0.35))
+        painter.setPen(_make_pen("#C94848" if dark else ink, 0.35))
         painter.drawRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(page_h - 2.0 * margin)))
 
         # Header banner
-        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(ink))
+        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(header_bg))
         _draw_text_box(
             painter,
             margin + 4.0,
@@ -1213,7 +1225,7 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
             f"ROUTE OVERVIEW & ELEVATION PROFILE  —  {title.upper()}",
             pt=9.5,
             bold=True,
-            color_hex="#FFFFFF",
+            color_hex=header_fg,
         )
 
         # 4 Key Metric Cards
@@ -1362,12 +1374,12 @@ def _render_elevation_profile_in_process(spec: dict[str, Any], output_pdf: Path)
                 ("UTM FOOTPRINT (E / N)", 0.28, "left"),
             ]
             row_h = 7.0
-            painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(ink))
+            painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(header_bg))
             cx = tbl_x
             for hdr, frac, align in cols:
                 cw = tbl_w * frac
                 _draw_text_box(
-                    painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=6.4, bold=True, color_hex="#FFFFFF", align=align
+                    painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=6.4, bold=True, color_hex=header_fg, align=align
                 )
                 cx += cw
 
@@ -1452,18 +1464,42 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
     raw_route = spec.get("route_utm") or []
     route_utm: list[tuple[float, float]] = [(float(pt[0]), float(pt[1])) for pt in raw_route]
     bw = bool(spec.get("bw", False))
+    dark = bool(spec.get("dark", False))
 
-    ink = "#000000" if bw else "#111820"
-    muted = "#333333" if bw else "#4B5563"
-    stripe = "#F2F2F2" if bw else "#F5F7FA"
-    border = "#222222" if bw else "#94A3B8"
-    sheet_stroke = "#111111" if bw else "#1B4F72"
-    sheet_fill = QColor(235, 235, 235, 115) if bw else QColor(214, 234, 248, 115)
-    overlap_color = QColor(35, 35, 35, 95) if bw else QColor(27, 79, 114, 95)
-    route_col = "#000000" if bw else "#C0392B"
-    start_col = "#FFFFFF" if bw else "#1E8449"
-    end_col = "#000000" if bw else "#C0392B"
-    canvas_bg = "#FFFFFF" if bw else "#FAFBFD"
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        stripe = "#220D12"
+        border = "#A83840"
+        sheet_stroke = "#FF5C5C"
+        sheet_fill = QColor(90, 22, 32, 130)
+        overlap_color = QColor(255, 80, 90, 110)
+        route_col = "#FF6A28"
+        start_col = "#FF9A9A"
+        end_col = "#FF3030"
+        canvas_bg = "#1A0B0E"
+        pill_bg = QColor(26, 11, 14, 235)
+        route_halo = "#14080B"
+        scale_alt = "#2A1014"
+        header_bg = "#4A121A"
+        header_fg = "#FFD2D2"
+    else:
+        ink = "#000000" if bw else "#111820"
+        muted = "#333333" if bw else "#4B5563"
+        stripe = "#F2F2F2" if bw else "#F5F7FA"
+        border = "#222222" if bw else "#94A3B8"
+        sheet_stroke = "#111111" if bw else "#1B4F72"
+        sheet_fill = QColor(235, 235, 235, 115) if bw else QColor(214, 234, 248, 115)
+        overlap_color = QColor(35, 35, 35, 95) if bw else QColor(27, 79, 114, 95)
+        route_col = "#000000" if bw else "#C0392B"
+        start_col = "#FFFFFF" if bw else "#1E8449"
+        end_col = "#000000" if bw else "#C0392B"
+        canvas_bg = "#FFFFFF" if bw else "#FAFBFD"
+        pill_bg = QColor(255, 255, 255, 235)
+        route_halo = "#FFFFFF"
+        scale_alt = "#FFFFFF"
+        header_bg = ink
+        header_fg = "#FFFFFF"
 
     all_min_x = min(s.utm_bbox.min_x for s in sheets)
     all_max_x = max(s.utm_bbox.max_x for s in sheets)
@@ -1489,16 +1525,18 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         raise RuntimeError(f"Failed to start QPainter for '{output_pdf}'.")
 
     try:
+        if dark:
+            painter.fillRect(QRectF(0.0, 0.0, _px(page_w), _px(page_h)), QColor("#14080B"))
         margin = 12.0
         inner_w = page_w - 2.0 * margin
         sheet_word = "SHEET" if len(sheets) == 1 else "SHEETS"
 
         # Outer page border
-        painter.setPen(_make_pen(ink, 0.35))
+        painter.setPen(_make_pen("#C94848" if dark else ink, 0.35))
         painter.drawRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(page_h - 2.0 * margin)))
 
         # Header banner
-        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(ink))
+        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(header_bg))
         _draw_text_box(
             painter,
             margin + 4.0,
@@ -1508,7 +1546,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             f"ATLAS OVERVIEW & SHEET INDEX  —  {title.upper()}",
             pt=9.5,
             bold=True,
-            color_hex="#FFFFFF",
+            color_hex=header_fg,
         )
 
         # Telemetry bar
@@ -1706,7 +1744,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             for rx, ry in route_utm[1:]:
                 path.lineTo(_px(_sx(rx)), _px(_sy(ry)))
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(_make_pen("#FFFFFF", 1.15))
+            painter.setPen(_make_pen(route_halo, 1.15))
             painter.drawPath(path)
             painter.setPen(_make_pen(route_col, 0.58, dashed=bw))
             painter.drawPath(path)
@@ -1732,7 +1770,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             show_sub = sh_mm >= 16.0 and sw_mm >= 14.0
             pill_h = 8.4 if show_sub else 5.4
             pill_rect = QRectF(_px(cx - pill_w * 0.5), _px(cy - pill_h * 0.5), _px(pill_w), _px(pill_h))
-            painter.fillRect(pill_rect, QColor(255, 255, 255, 225))
+            painter.fillRect(pill_rect, pill_bg)
             painter.setPen(_make_pen(sheet_stroke, 0.18))
             painter.drawRect(pill_rect)
 
@@ -1781,7 +1819,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         na_w, na_h = 11.0, 15.0
         na_x = map_x + map_w - na_w - 2.5
         na_y = map_y + 2.5
-        painter.fillRect(QRectF(_px(na_x), _px(na_y), _px(na_w), _px(na_h)), QColor(255, 255, 255, 235))
+        painter.fillRect(QRectF(_px(na_x), _px(na_y), _px(na_w), _px(na_h)), pill_bg)
         painter.setPen(_make_pen(border, 0.18))
         painter.drawRect(QRectF(_px(na_x), _px(na_y), _px(na_w), _px(na_h)))
         _draw_text_box(
@@ -1807,7 +1845,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         painter.setPen(_make_pen(ink, 0.2))
         painter.setBrush(QColor(ink))
         painter.drawPolygon(left_tri)
-        painter.setBrush(QColor("#FFFFFF"))
+        painter.setBrush(QColor(scale_alt))
         painter.drawPolygon(right_tri)
         painter.setBrush(Qt.NoBrush)
 
@@ -1820,7 +1858,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         sb_y = map_y + map_h - sb_badge_h - 2.0
         painter.fillRect(
             QRectF(_px(sb_x), _px(sb_y), _px(sb_badge_w), _px(sb_badge_h)),
-            QColor(255, 255, 255, 235),
+            pill_bg,
         )
         painter.setPen(_make_pen(border, 0.18))
         painter.drawRect(QRectF(_px(sb_x), _px(sb_y), _px(sb_badge_w), _px(sb_badge_h)))
@@ -1832,7 +1870,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
         painter.fillRect(QRectF(_px(bar_x), _px(bar_y), _px(half_len), _px(bar_h)), QColor(ink))
         painter.fillRect(
             QRectF(_px(bar_x + half_len), _px(bar_y), _px(half_len), _px(bar_h)),
-            QColor("#FFFFFF"),
+            QColor(scale_alt),
         )
         painter.setPen(_make_pen(ink, 0.22))
         painter.drawRect(QRectF(_px(bar_x), _px(bar_y), _px(sb_len_mm), _px(bar_h)))
@@ -1864,7 +1902,7 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             leg_y = map_y + map_h - leg_h - 2.0
             painter.fillRect(
                 QRectF(_px(leg_x), _px(leg_y), _px(leg_w), _px(leg_h)),
-                QColor(255, 255, 255, 235),
+                pill_bg,
             )
             painter.setPen(_make_pen(border, 0.18))
             painter.drawRect(QRectF(_px(leg_x), _px(leg_y), _px(leg_w), _px(leg_h)))
@@ -1912,12 +1950,12 @@ def _render_atlas_index_in_process(spec: dict[str, Any], output_pdf: Path) -> No
             ("UTM EXTENT (E / N)", 0.34, "left"),
         ]
 
-        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(tbl_header_h)), QColor(ink))
+        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(tbl_header_h)), QColor(header_bg))
         cx = tbl_x
         for hdr, frac, align in cols:
             cw = tbl_w * frac
             _draw_text_box(
-                painter, cx + 1.0, tbl_y, cw - 2.0, tbl_header_h, hdr, pt=6.2, bold=True, color_hex="#FFFFFF", align=align
+                painter, cx + 1.0, tbl_y, cw - 2.0, tbl_header_h, hdr, pt=6.2, bold=True, color_hex=header_fg, align=align
             )
             cx += cw
 
@@ -1978,6 +2016,7 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
     profiles: list[dict[str, Any]] = list(spec.get("profiles") or [])
     layout = SheetLayout.model_validate(spec["layout"])
     bw = bool(spec.get("bw", False))
+    dark = bool(spec.get("dark", False))
 
     page_w = layout.page_width_mm
     page_h = layout.page_height_mm
@@ -1987,21 +2026,42 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
     dist_unit = "mi" if is_imp else "km"
     elev_unit = "ft" if is_imp else "m"
 
-    ink = "#000000" if bw else "#111820"
-    muted = "#333333" if bw else "#4B5563"
-    stripe = "#F2F2F2" if bw else "#F5F7FA"
-    border = "#222222" if bw else "#94A3B8"
-    terrain_fill = "#DCDCDC" if bw else "#D6E2D0"
-    terrain_stroke = "#111111" if bw else "#3A5F3E"
-    fresnel_fill = QColor(180, 180, 180, 75) if bw else QColor(14, 165, 233, 48)
-    fresnel_stroke = "#444444" if bw else "#0284C7"
-    f60_stroke = "#666666" if bw else "#D97706"
-
-    status_colors: dict[str, str] = {
-        "CLEAR": "#111111" if bw else "#15803D",
-        "MARGINAL": "#333333" if bw else "#B45309",
-        "OBSTRUCTED": "#000000" if bw else "#B91C1C",
-    }
+    if dark:
+        ink = "#FFD2D2"
+        muted = "#E8A0A0"
+        stripe = "#220D12"
+        border = "#A83840"
+        terrain_fill = "#45141C"
+        terrain_stroke = "#FF6A6A"
+        fresnel_fill = QColor(255, 80, 96, 60)
+        fresnel_stroke = "#FF8C94"
+        f60_stroke = "#FF9E5A"
+        header_bg = "#4A121A"
+        header_fg = "#FFD2D2"
+        legend_bg = QColor(26, 11, 14, 235)
+        status_colors: dict[str, str] = {
+            "CLEAR": "#8A2430",
+            "MARGINAL": "#B03824",
+            "OBSTRUCTED": "#C81E2E",
+        }
+    else:
+        ink = "#000000" if bw else "#111820"
+        muted = "#333333" if bw else "#4B5563"
+        stripe = "#F2F2F2" if bw else "#F5F7FA"
+        border = "#222222" if bw else "#94A3B8"
+        terrain_fill = "#DCDCDC" if bw else "#D6E2D0"
+        terrain_stroke = "#111111" if bw else "#3A5F3E"
+        fresnel_fill = QColor(180, 180, 180, 75) if bw else QColor(14, 165, 233, 48)
+        fresnel_stroke = "#444444" if bw else "#0284C7"
+        f60_stroke = "#666666" if bw else "#D97706"
+        header_bg = ink
+        header_fg = "#FFFFFF"
+        legend_bg = QColor(255, 255, 255, 230)
+        status_colors = {
+            "CLEAR": "#111111" if bw else "#15803D",
+            "MARGINAL": "#333333" if bw else "#B45309",
+            "OBSTRUCTED": "#000000" if bw else "#B91C1C",
+        }
 
     writer = _setup_pdf_writer(output_pdf, page_w, page_h)
     painter = QPainter()
@@ -2009,16 +2069,18 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
         raise RuntimeError(f"Failed to start QPainter for '{output_pdf}'.")
 
     try:
+        if dark:
+            painter.fillRect(QRectF(0.0, 0.0, _px(page_w), _px(page_h)), QColor("#14080B"))
         margin = 12.0
         inner_w = page_w - 2.0 * margin
         title = layout.spec.title or f"SHEET {layout.gzd}"
 
         # Outer page border
-        painter.setPen(_make_pen(ink, 0.35))
+        painter.setPen(_make_pen("#C94848" if dark else ink, 0.35))
         painter.drawRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(page_h - 2.0 * margin)))
 
         # Header banner
-        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(ink))
+        painter.fillRect(QRectF(_px(margin), _px(margin), _px(inner_w), _px(12.0)), QColor(header_bg))
         _draw_text_box(
             painter,
             margin + 4.0,
@@ -2028,7 +2090,7 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
             f"RF / LINE-OF-SIGHT LINK PROFILE & FRESNEL CARD  —  {title.upper()}",
             pt=9.2,
             bold=True,
-            color_hex="#FFFFFF",
+            color_hex=header_fg,
         )
 
         primary = profiles[0]
@@ -2324,7 +2386,7 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
         leg_y = chart_y + 1.8
         painter.fillRect(
             QRectF(_px(leg_x), _px(leg_y), _px(leg_w), _px(leg_h)),
-            QColor(255, 255, 255, 230),
+            legend_bg,
         )
         painter.setPen(_make_pen(border, 0.16))
         painter.drawRect(QRectF(_px(leg_x), _px(leg_y), _px(leg_w), _px(leg_h)))
@@ -2375,12 +2437,12 @@ def _render_rf_link_card_in_process(spec: dict[str, Any], output_pdf: Path) -> N
             ("STATUS", 0.11, "center"),
         ]
         row_h = 6.8
-        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(ink))
+        painter.fillRect(QRectF(_px(tbl_x), _px(tbl_y), _px(tbl_w), _px(row_h)), QColor(header_bg))
         cx = tbl_x
         for hdr, frac, align in cols:
             cw = tbl_w * frac
             _draw_text_box(
-                painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=5.9, bold=True, color_hex="#FFFFFF", align=align
+                painter, cx + 1.0, tbl_y, cw - 2.0, row_h, hdr, pt=5.9, bold=True, color_hex=header_fg, align=align
             )
             cx += cw
 

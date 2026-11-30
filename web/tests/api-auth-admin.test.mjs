@@ -10,6 +10,7 @@ import {
   fetchAdminUsage,
   fetchAdminUsers,
   fetchBasemapInfo,
+  fetchGeocode,
   fetchHealth,
   fetchPacks,
   fetchSession,
@@ -297,22 +298,30 @@ test("share snapshot API helpers hit expected paths, methods, and payloads", asy
       });
     },
     async () => {
-      await createShareSnapshot({ name: "Trip", state: { center: "-33.7,150.3" } });
+      await createShareSnapshot(
+        { name: "Trip", state: { center: "-33.7,150.3" } },
+        undefined,
+        "tok-share-1"
+      );
       await createShareSnapshot({ project_id: "proj_12345678" });
       await fetchShareSnapshot("AbCdEf1234567890");
       await fetchShares();
       await deleteShareSnapshot("AbCdEf1234567890");
+      await fetchGeocode("Talbotville", 5, undefined, "-37.42000,147.06000");
+      await fetchGeocode("Talbotville", 5);
     }
   );
 
   assert.equal(calls[0].url, "/api/shares");
   assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers["X-Turnstile-Token"], "tok-share-1");
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     name: "Trip",
     state: { center: "-33.7,150.3" },
   });
 
   assert.equal(calls[1].url, "/api/shares");
+  assert.equal(calls[1].init.headers["X-Turnstile-Token"], undefined);
   assert.deepEqual(JSON.parse(calls[1].init.body), {
     project_id: "proj_12345678",
   });
@@ -321,6 +330,11 @@ test("share snapshot API helpers hit expected paths, methods, and payloads", asy
   assert.equal(calls[3].url, "/api/shares");
   assert.equal(calls[4].url, "/api/shares/AbCdEf1234567890");
   assert.equal(calls[4].init.method, "DELETE");
+  assert.equal(
+    calls[5].url,
+    "/api/geocode?q=Talbotville&limit=5&near=-37.42000%2C147.06000"
+  );
+  assert.equal(calls[6].url, "/api/geocode?q=Talbotville&limit=5");
 });
 
 test("ApiError preserves HTTP status and parses FastAPI JSON and plain-text details", async () => {

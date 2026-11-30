@@ -13,6 +13,7 @@ import {
   formatDeclinationCompass,
   formatSignedDeg,
   formatSignedMilsNumber,
+  formatUtmZone,
 } from "../presets";
 import { formatAccountPill } from "../session";
 import type { StudioTheme } from "../themePrefs";
@@ -632,10 +633,11 @@ export class TelemetryBar {
       `Copy 10m MGRS coordinate ${fp.center_mgrs_10m}`
     );
 
-    const zoneStr = escapeHtml(`${fp.utm_zone}${fp.utm_hemisphere}`);
+    const zoneLabel = formatUtmZone(fp.utm_zone, fp.utm_hemisphere);
+    const zoneStr = escapeHtml(zoneLabel);
     const epsgNum = escapeHtml(String(fp.utm_epsg));
     this.utmEl.innerHTML = `${zoneStr}<span class="gf-utm-full"> (EPSG:${epsgNum})</span><span class="gf-utm-short"> · ${epsgNum}</span>`;
-    this.utmEl.title = `UTM Zone ${fp.utm_zone}${fp.utm_hemisphere} (EPSG:${fp.utm_epsg})`;
+    this.utmEl.title = `UTM Zone ${zoneLabel} (EPSG:${fp.utm_epsg})`;
 
     const cols = fp.grid_cols ?? 1;
     const rows = fp.grid_rows ?? 1;
@@ -672,10 +674,11 @@ export class TelemetryBar {
         `Copy 10m MGRS coordinate ${first.center_mgrs_10m}`
       );
     }
-    const zoneStr = escapeHtml(`${plan.utm_zone}${plan.utm_hemisphere}`);
+    const zoneLabel = formatUtmZone(plan.utm_zone, plan.utm_hemisphere);
+    const zoneStr = escapeHtml(zoneLabel);
     const epsgNum = escapeHtml(String(plan.utm_epsg));
     this.utmEl.innerHTML = `${zoneStr}<span class="gf-utm-full"> (EPSG:${epsgNum})</span><span class="gf-utm-short"> · ${epsgNum}</span>`;
-    this.utmEl.title = `UTM Zone ${plan.utm_zone}${plan.utm_hemisphere} (EPSG:${plan.utm_epsg})`;
+    this.utmEl.title = `UTM Zone ${zoneLabel} (EPSG:${plan.utm_epsg})`;
     const count = plan.sheet_count ?? plan.sheets.length;
     this.sheetEl.textContent = `Strip · ${count}sh (${plan.route_distance_km.toFixed(1)} km)`;
     this.sheetEl.title = `Auto-Fit Strip Atlas: ${count} true-scale UTM sheets covering ${plan.route_distance_km.toFixed(2)} km`;

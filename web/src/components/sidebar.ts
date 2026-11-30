@@ -1214,7 +1214,7 @@ export class SidebarPanel {
         if (!controller.signal.aborted) {
           if (
             err instanceof ApiError &&
-            (err.status === 429 || err.status === 503)
+            (err.status === 429 || err.status === 502 || err.status === 503)
           ) {
             this.showGeocodeStatus(err.message);
             this.callbacks.onApiError?.(err, "geocode");
@@ -2116,7 +2116,7 @@ export class SidebarPanel {
       if (!controller.signal.aborted) {
         if (
           err instanceof ApiError &&
-          (err.status === 429 || err.status === 503)
+          (err.status === 429 || err.status === 502 || err.status === 503)
         ) {
           this.showGeocodeStatus(err.message);
           this.callbacks.onApiError?.(err, "geocode");

@@ -740,7 +740,7 @@ function renderBriefingView(p: BriefingViewPayload): string {
       p.summary || `${formatScale(sh.scale)} · ${sh.paper.toUpperCase()} ${sh.orientation} · EPSG:${loc.utm_epsg}`,
       `
         <span class="gf-badge gf-badge-info mono">${escapeHtml(loc.mgrs_10m)}</span>
-        <span class="gf-badge gf-badge-neutral mono">UTM ${loc.utm_zone}${escapeHtml(loc.utm_hemisphere)}</span>
+        <span class="gf-badge gf-badge-neutral mono">UTM Zone ${loc.utm_zone} ${loc.utm_hemisphere === "S" ? "South" : "North"}</span>
       `
     )}
     ${renderToastBanner()}
@@ -2414,7 +2414,7 @@ function buildDemoPayload(view: KnownViewName): GridForgeViewPayload {
         summary: "1:25,000 True-Scale Local UTM · 2×1 Atlas",
         question: "What are the MGRS coordinates, WMM2025 declination, and recommended open datasets for Katoomba?",
         answer:
-          "Katoomba sits in UTM Zone 56S (EPSG:32756) at 10m MGRS 56H LH 4352 6945. Magnetic declination is +12.8° E with +0.4° grid convergence (G-M Angle +12.4° E / +220 mils). Recommended high-res stack: Geoscience Australia ELVIS 5m DEM + NSW State Trails + OSM Hydro.",
+          "Katoomba sits in UTM Zone 56 South (EPSG:32756) at 10m MGRS 56H LH 4352 6945. Magnetic declination is +12.8° E with +0.4° grid convergence (G-M Angle +12.4° E / +220 mils). Recommended high-res stack: Geoscience Australia ELVIS 5m DEM + NSW State Trails + OSM Hydro.",
         location: {
           center: "-33.7152, 150.3119",
           lat,
@@ -2604,7 +2604,7 @@ function buildDemoPayload(view: KnownViewName): GridForgeViewPayload {
         view: "route",
         title: "Tongariro Alpine Crossing · Strip Atlas",
         summary: "11.45 km corridor across 2 true-scale UTM strip sheets",
-        answer: "Computed 3 route legs (11.45 km total) covered by 2 sequential 1:25,000 A4 strip sheets in UTM Zone 60S.",
+        answer: "Computed 3 route legs (11.45 km total) covered by 2 sequential 1:25,000 A4 strip sheets in UTM Zone 60 South.",
         waypoints: wps,
         route_metrics: {
           waypoints: wps,
