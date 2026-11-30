@@ -19,3 +19,20 @@ web/dist/
 .DS_Store
 .env
 .env.local
+
+# Match Git's GIS and generated map exclusions for any extension case.
+*.[pP][dD][fF]
+*.[gG][pP][kK][gG]
+*.[gG][pP][kK][gG]-[sS][hH][mM]
+*.[gG][pP][kK][gG]-[wW][aA][lL]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[vV][rR][tT]
+*.[oO][sS][mM]
+*.[oO][sS][mM].[pP][bB][fF]
+*.[mM][bB][tT][iI][lL][eE][sS]
+*.[kK][mM][zZ]
+
+# Keep the checked-in synthetic inputs used by the Cloud Build tests.
+!/tests/fixtures/synthetic_dem.tif
+!/tests/fixtures/synthetic_osm.osm
