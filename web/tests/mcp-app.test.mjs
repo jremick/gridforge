@@ -119,7 +119,8 @@ test("MCP App formatting and payload extraction helpers handle all view contract
     },
   });
   assert.match(ctxSummary, /56H LH 4352 6945/);
-  assert.match(ctxSummary, /EPSG:32756/);
+  assert.match(ctxSummary, /UTM Zone: 56 South \(EPSG:32756, GZD 56H\)/);
+  assert.doesNotMatch(ctxSummary, /56S/);
   assert.match(ctxSummary, /\+220 mils/);
 });
 

@@ -245,12 +245,15 @@ export async function deletePack(packId: string, signal?: AbortSignal): Promise<
 export function fetchGeocode(
   query: string,
   limit = 5,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  near?: string | null
 ): Promise<GeocodeResponse> {
   const params = new URLSearchParams({
     q: query,
     limit: String(limit),
   });
+  const bias = near?.trim();
+  if (bias) params.set("near", bias);
   return requestJson<GeocodeResponse>(`/api/geocode?${params.toString()}`, {
     signal,
   });
@@ -469,7 +472,8 @@ export async function createShareSnapshot(
     project_id?: string;
     expires_in_hours?: number;
   },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  turnstileToken?: string | null
 ): Promise<SharedSnapshot> {
   const body: Record<string, unknown> = {};
   if (req.name !== undefined) body.name = req.name;
@@ -479,9 +483,12 @@ export async function createShareSnapshot(
   if (req.expires_in_hours !== undefined) {
     body.expires_in_hours = req.expires_in_hours;
   }
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const trimmedToken = turnstileToken?.trim();
+  if (trimmedToken) headers["X-Turnstile-Token"] = trimmedToken;
   return requestJson<SharedSnapshot>("/api/shares", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
     signal,
   });

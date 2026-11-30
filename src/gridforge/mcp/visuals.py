@@ -14,6 +14,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from gridforge.geo.crs import utm_zone_label
+
 # Dark-tactical color palette
 _BG = (11, 17, 23)
 _SURFACE = (17, 26, 36)
@@ -854,7 +856,7 @@ def render_footprint_card_png(
     if center_lat is not None and center_lon is not None:
         info_rows.append(("WGS84", f"{float(center_lat):.4f}, {float(center_lon):.4f}"))
     if utm_zone:
-        info_rows.append(("UTM", f"{utm_zone}{utm_hemi} (EPSG:{utm_epsg})"))
+        info_rows.append(("UTM", f"{utm_zone_label(int(utm_zone), str(utm_hemi))} (EPSG:{utm_epsg})"))
     if sq_ids:
         info_rows.append(("100km", ", ".join(sq_ids[:4])))
     if isinstance(viewshed, dict):

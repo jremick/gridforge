@@ -32,7 +32,7 @@ from gridforge.config import (
     USOverlayKind,
     VALID_SCALES,
 )
-from gridforge.geo.crs import parse_center
+from gridforge.geo.crs import haversine_km, parse_center, utm_zone_label
 from gridforge.mcp.protocol import (
     INVALID_PARAMS,
     INVALID_REQUEST,
@@ -210,10 +210,11 @@ vector crispness, curved-Earth RF Fresnel analysis, DEM viewsheds, and offline f
 - **New Zealand**: `dem_source="nz-linz"` (LINZ 8m/1m, NZVD2016), `nz_overlays=["nz-doc-trails"]`
 - **Global**: `dem_source="auto"` or `"glo30"` (Copernicus GLO-30 30m, EGM2008 + OpenStreetMap)
 
-## 4 Dedicated Cartography Themes
+## Cartography Themes
 - `color`: Classic daylight military/backcountry topographic palette
 - `bw`: High-contrast monochrome laser-printer theme
-- `night-red`: Red-light / NVG-friendly low-glare dark tactical theme
+- `night-red`: Red-headlamp-safe print theme (blue/slate ink on white paper; not a red or dark theme). Kept under this id for existing callers.
+- `red-dark`: Night-Red. Dark background and red-dominant ink for night use under red light.
 - `alpine`: High-relief glacier/scree/ridge theme (pairs well with `carto.show_slope_shading=true`)
 
 ## Typical Tool Workflows
@@ -488,7 +489,8 @@ def _static_capabilities_fallback(packs_count: int = 0) -> dict[str, Any]:
         "color_modes": [
             {"id": ColorMode.COLOR.value, "description": "Classic daylight military/backcountry topographic palette."},
             {"id": ColorMode.BW.value, "description": "High-contrast monochrome theme optimized for laser printers."},
-            {"id": ColorMode.NIGHT_RED.value, "description": "Red-light / NVG-friendly low-glare dark tactical palette."},
+            {"id": ColorMode.NIGHT_RED.value, "description": "Red-headlamp-safe print palette: blue/slate ink on white paper (not a red or dark theme)."},
+            {"id": ColorMode.RED_DARK.value, "description": "Night-Red: dark background with red-dominant ink, legible at night under red light."},
             {"id": ColorMode.ALPINE.value, "description": "High-relief alpine/glacier theme with vivid contours."},
         ],
         "units": [u.value for u in Units],
@@ -529,6 +531,108 @@ def _static_capabilities_fallback(packs_count: int = 0) -> dict[str, Any]:
         "mcp_endpoint": "/mcp",
         "openapi_url": "/openapi.json",
     }
+
+
+_AMBIGUOUS_GEOCODE_KM = 500.0
+_DOMINANT_IMPORTANCE_MIN = 0.45
+_DOMINANT_IMPORTANCE_GAP = 0.15
+
+
+def _parse_geocode_importance(item: dict[str, Any]) -> float | None:
+    raw = item.get("importance")
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def geocode_result_span_km(results: list[dict[str, Any]]) -> float:
+    """Distance from the first hit to the farthest other hit, in kilometres."""
+    if len(results) < 2:
+        return 0.0
+    origin = results[0]
+    span = 0.0
+    for other in results[1:]:
+        span = max(
+            span,
+            haversine_km(
+                float(origin["lat"]),
+                float(origin["lon"]),
+                float(other["lat"]),
+                float(other["lon"]),
+            ),
+        )
+    return span
+
+
+def has_ambiguous_distant_matches(results: list[dict[str, Any]]) -> bool:
+    """Return True when distant (>500 km) hits genuinely compete with ``results[0]``.
+
+    Allows a clearly dominant place (for example Melbourne, Australia over
+    Melbourne, Florida when Nominatim importance is >= 0.45 and leads distant
+    hits by >= 0.15) while refusing genuinely ambiguous same-name places such
+    as Talbotville (Ontario vs Victoria) or results lacking importance scores.
+    """
+    if len(results) < 2:
+        return False
+    origin = results[0]
+    imp0 = _parse_geocode_importance(origin)
+    for other in results[1:]:
+        dist = haversine_km(
+            float(origin["lat"]),
+            float(origin["lon"]),
+            float(other["lat"]),
+            float(other["lon"]),
+        )
+        if dist <= _AMBIGUOUS_GEOCODE_KM:
+            continue
+        imp_other = _parse_geocode_importance(other)
+        if imp0 is None or imp_other is None:
+            return True
+        if imp0 < _DOMINANT_IMPORTANCE_MIN or (imp0 - imp_other) < _DOMINANT_IMPORTANCE_GAP:
+            return True
+    return False
+
+
+def select_geocode_result(
+    results: list[dict[str, Any]],
+    near: tuple[float, float] | None,
+    query: str,
+) -> dict[str, Any]:
+    """Pick a geocode hit without silently choosing a far-away same-name place."""
+    if not results:
+        raise ValueError(f"Could not geocode '{query}'.")
+    if near is not None:
+        lat, lon = near
+        return min(
+            results,
+            key=lambda item: haversine_km(lat, lon, float(item["lat"]), float(item["lon"])),
+        )
+    if has_ambiguous_distant_matches(results):
+        listed = ", ".join(
+            f"{item.get('short_name') or item.get('display_name')} "
+            f"({float(item['lat']):.2f}, {float(item['lon']):.2f})"
+            for item in results[:5]
+        )
+        raise ValueError(
+            f"'{query}' matches distant places and none was chosen: {listed}. "
+            "Pass near='lat,lon' for the map you are working in, or a more specific name."
+        )
+    return results[0]
+
+
+def turnstile_guest_error(status_code: int, detail: str, *, has_auth: bool) -> str | None:
+    """Explain a hosted Turnstile 403 to a non-browser MCP caller."""
+    if status_code == 403 and "Turnstile" in detail and not has_auth:
+        return (
+            "Hosted guest MCP cannot complete Cloudflare Turnstile (a browser human check). "
+            "Create a personal access token in Studio and send Authorization: Bearer gf_... "
+            "See docs/ai-agents.md. "
+            f"API said: {detail}"
+        )
+    return None
 
 
 def _extract_error_detail(resp: httpx.Response) -> str:
@@ -597,6 +701,7 @@ class GridForgeMCPServer:
                     "type": "object",
                     "properties": {
                         "location": {"type": "string", "description": "Optional starting place name, 'lat,lon', or MGRS."},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias when location is a place name."},
                         "scale": {"type": "integer", "enum": scale_enum, "description": "Optional starting map scale."},
                         "paper": {"type": "string", "enum": paper_enum, "description": "Optional paper size."},
                         "color_mode": {"type": "string", "enum": mode_enum, "description": "Optional cartography theme."},
@@ -619,6 +724,7 @@ class GridForgeMCPServer:
                     "type": "object",
                     "properties": {
                         "location": {"type": "string", "description": "Place name (e.g. 'Mt Kosciuszko'), 'lat,lon', or MGRS string."},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias toward the map you are working in. Required to disambiguate distant same-name places."},
                         "question": {"type": "string", "description": "Optional specific user question to answer directly."},
                         "scale": {"type": "integer", "enum": scale_enum, "default": 25000},
                         "paper": {"type": "string", "enum": paper_enum, "default": "a4"},
@@ -644,6 +750,7 @@ class GridForgeMCPServer:
                     "properties": {
                         "query": {"type": "string", "description": "Place or landmark search query (min 2 characters)."},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias toward the current map. Results are ordered closest-first."},
                     },
                     "required": ["query"],
                 },
@@ -661,6 +768,7 @@ class GridForgeMCPServer:
                     "type": "object",
                     "properties": {
                         "center": {"type": "string", "description": "Center as 'lat,lon', MGRS string, or place name."},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias when center is a place name."},
                         "scale": {"type": "integer", "enum": scale_enum, "default": 25000},
                         "paper": {"type": "string", "enum": paper_enum, "default": "a4"},
                         "orientation": {"type": "string", "enum": orient_enum, "default": "portrait"},
@@ -826,6 +934,7 @@ class GridForgeMCPServer:
                     "type": "object",
                     "properties": {
                         "center": {"type": "string", "description": "Center as 'lat,lon', MGRS string, or place name."},
+                        "near": {"type": "string", "description": "Optional 'lat,lon' bias when center is a place name."},
                         "scale": {"type": "integer", "enum": scale_enum, "default": 25000},
                         "paper": {"type": "string", "enum": paper_enum, "default": "a4"},
                         "orientation": {"type": "string", "enum": orient_enum, "default": "portrait"},
@@ -1146,7 +1255,12 @@ class GridForgeMCPServer:
     ) -> dict[str, Any]:
         resp = await client.request(method, path, params=params, json=json_body)
         if resp.status_code >= 400:
-            raise RuntimeError(f"{method} {path} failed ({resp.status_code}): {_extract_error_detail(resp)}")
+            detail = _extract_error_detail(resp)
+            has_auth = bool(client.headers.get("authorization") or client.headers.get("x-api-key"))
+            guest_error = turnstile_guest_error(resp.status_code, detail, has_auth=has_auth)
+            if guest_error is not None:
+                raise RuntimeError(guest_error)
+            raise RuntimeError(f"{method} {path} failed ({resp.status_code}): {detail}")
         data = resp.json()
         return data if isinstance(data, dict) else {"data": data}
 
@@ -1181,6 +1295,8 @@ class GridForgeMCPServer:
         self,
         client: httpx.AsyncClient,
         location: str,
+        *,
+        near: str | None = None,
     ) -> tuple[str, str | None]:
         """Resolve a place name, ``'lat,lon'``, or MGRS string to ``(center_str, place_name)``."""
         raw = str(location or "").strip()
@@ -1194,13 +1310,23 @@ class GridForgeMCPServer:
         except ValueError:
             pass
 
-        geo = await self._api_json(client, "GET", "/api/geocode", params={"q": raw, "limit": 5})
+        near_point: tuple[float, float] | None = None
+        params: dict[str, Any] = {"q": raw, "limit": 5}
+        if near and str(near).strip():
+            try:
+                near_lat, near_lon, _near_mgrs = parse_center(str(near).strip())
+            except ValueError as exc:
+                raise ValueError("near must be a 'lat,lon' pair inside UTM bounds.") from exc
+            near_point = (near_lat, near_lon)
+            params["near"] = f"{near_lat:.5f},{near_lon:.5f}"
+
+        geo = await self._api_json(client, "GET", "/api/geocode", params=params)
         results = list(geo.get("results") or [])
         if not results:
             raise ValueError(
                 f"Could not geocode '{raw}'. Try a more specific place name, decimal 'lat,lon', or MGRS coordinate."
             )
-        top = results[0]
+        top = select_geocode_result(results, near_point, raw)
         center_str = f"{float(top['lat']):.6f},{float(top['lon']):.6f}"
         place_name = str(top.get("short_name") or top.get("display_name") or raw)
         return (center_str, place_name)
@@ -1472,7 +1598,7 @@ class GridForgeMCPServer:
                             f"(activity: {activity}, preferred scale 1:{scale}). "
                             "1) Call `answer_location_briefing` to verify 10m MGRS, UTM zone, WMM2025 declination, "
                             "footprint coverage, and regional open-data DEM/overlay recommendations. "
-                            "2) Recommend the best cartography theme (`color`, `alpine`, `bw`, or `night-red`) "
+                            "2) Recommend the best cartography theme (`color`, `alpine`, `bw`, `night-red`, or `red-dark`) "
                             "and whether slope shading or a calibration/route card should be enabled. "
                             "3) Offer to generate the printable PDF (or ATAK/Garmin export) via `render_map`."
                         ),
@@ -1595,7 +1721,9 @@ class GridForgeMCPServer:
         center_str: str | None = None
         if location:
             try:
-                center_str, _ = await self._resolve_location_to_center(client, location)
+                center_str, _ = await self._resolve_location_to_center(
+                    client, location, near=str(args.get("near") or "") or None
+                )
             except (httpx.HTTPError, RuntimeError, ValueError) as exc:
                 logger.debug("Optional studio location '%s' could not be resolved: %s", location, exc)
                 center_str = None
@@ -1695,7 +1823,7 @@ class GridForgeMCPServer:
         answer_parts = [
             f"**{label}** (`{lat:.5f}, {lon:.5f}`)",
             f"- **MGRS (10 m):** `{fp['center_mgrs_10m']}` (GZD `{fp['gzd']}`, 100 km square `{', '.join(fp['square_ids_100km'])}`)",
-            f"- **Local UTM Projection:** Zone `{fp['utm_zone']}{fp['utm_hemisphere']}` (`EPSG:{fp['utm_epsg']}`)",
+            f"- **Local UTM Projection:** {utm_zone_label(fp['utm_zone'], fp['utm_hemisphere'])} (`EPSG:{fp['utm_epsg']}`)",
             (
                 f"- **WMM2025 North Angles ({decl['decimal_year']:.2f}):** "
                 f"Magnetic Declination `{_format_ew(decl['magnetic_declination_deg'])}` "
@@ -1737,7 +1865,7 @@ class GridForgeMCPServer:
 
         answer_text = "\n".join(answer_parts)
         summary = (
-            f"{fp['center_mgrs_10m']} · UTM {fp['utm_zone']}{fp['utm_hemisphere']} (EPSG:{fp['utm_epsg']}) · "
+            f"{fp['center_mgrs_10m']} · {utm_zone_label(fp['utm_zone'], fp['utm_hemisphere'])} (EPSG:{fp['utm_epsg']}) · "
             f"Decl {_format_ew(decl['magnetic_declination_deg'])} · {footprint_desc}"
         )
 
@@ -1804,7 +1932,9 @@ class GridForgeMCPServer:
         public_url: str | None,
     ) -> dict[str, Any]:
         location = str(args.get("location") or "").strip()
-        center_str, place_name = await self._resolve_location_to_center(client, location)
+        center_str, place_name = await self._resolve_location_to_center(
+            client, location, near=str(args.get("near") or "") or None
+        )
         return await self._build_briefing_response(
             client,
             center_str=center_str,
@@ -1836,17 +1966,27 @@ class GridForgeMCPServer:
         if len(query) < 2:
             return call_tool_result([text_content("Provide a search query of at least 2 characters.")], is_error=True)
 
-        data = await self._api_json(client, "GET", "/api/geocode", params={"q": query, "limit": limit})
+        near_raw = str(args.get("near") or "").strip()
+        params: dict[str, Any] = {"q": query, "limit": limit}
+        if near_raw:
+            params["near"] = near_raw
+        data = await self._api_json(client, "GET", "/api/geocode", params=params)
         results = list(data.get("results") or [])
         title = f"Geocode: {query}"
         summary = f"Found {len(results)} match(es) for '{query}'."
+        distant = not near_raw and has_ambiguous_distant_matches(results)
+        if distant:
+            summary = (
+                f"Found {len(results)} distant match(es) for '{query}'. "
+                "None was selected. Pass near='lat,lon' for the map you are working in."
+            )
         if results:
             lines = [summary] + [
                 f"{idx}. **{r.get('short_name') or r.get('display_name')}** — `{r['lat']:.5f}, {r['lon']:.5f}` ({r.get('display_name')})"
                 for idx, r in enumerate(results, start=1)
             ]
         else:
-            lines = [f"No results found for '{query}' (or offline mode). Try passing 'lat,lon' or MGRS directly."]
+            lines = [f"No results found for '{query}'. Try a shorter name, 'lat,lon', or an MGRS coordinate."]
         return call_tool_result(
             [text_content("\n".join(lines))],
             structured_content={
@@ -1865,7 +2005,9 @@ class GridForgeMCPServer:
         public_url: str | None,
     ) -> dict[str, Any]:
         center = str(args.get("center") or "").strip()
-        center_str, place_name = await self._resolve_location_to_center(client, center)
+        center_str, place_name = await self._resolve_location_to_center(
+            client, center, near=str(args.get("near") or "") or None
+        )
         return await self._build_briefing_response(
             client,
             center_str=center_str,
@@ -2197,7 +2339,7 @@ class GridForgeMCPServer:
         title = str(args.get("title") or "").strip() or f"Strip Atlas Plan ({plan['sheet_count']} sheets @ 1:{plan['scale']:,})"
         summary = (
             f"{plan['route_distance_km']:.2f} km route fitted into {plan['sheet_count']} true-scale "
-            f"{str(plan['paper']).upper()} {plan['orientation']} sheets in UTM {plan['utm_zone']}{plan['utm_hemisphere']} (EPSG:{plan['utm_epsg']})."
+            f"{str(plan['paper']).upper()} {plan['orientation']} sheets in {utm_zone_label(plan['utm_zone'], plan['utm_hemisphere'])} (EPSG:{plan['utm_epsg']})."
         )
         lines = [f"**{title}**", summary]
         for sh in sheets:
@@ -2235,7 +2377,9 @@ class GridForgeMCPServer:
         raw_center = args.get("center")
         place_name: str | None = None
         if raw_center is not None and str(raw_center).strip():
-            center_str, place_name = await self._resolve_location_to_center(client, str(raw_center))
+            center_str, place_name = await self._resolve_location_to_center(
+                client, str(raw_center), near=str(args.get("near") or "") or None
+            )
             payload["center"] = center_str
 
         passthrough_keys = (

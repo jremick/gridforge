@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
 import shutil
 import subprocess
@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from gridforge.config import (
     AU_STATE_TRAIL_OVERLAY_KINDS,
@@ -80,6 +81,22 @@ logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[str, int], None]
 OverlayOverrideKey = str | USOverlayKind | AUOverlayKind | NZOverlayKind | CAOverlayKind
+
+
+def _report_pending_fetch(callback: ProgressCallback | None, fut_dem: Any, fut_osm: Any) -> None:
+    """Leave 15% once one of DEM or OSM finishes cleanly, without ever moving the bar backwards.
+
+    The label is the fetch that is still running (Studio labels are present tense).
+    Both futures already done (the offline-pack case) or an early failure emits nothing
+    so progress stays strictly increasing and never advances after an error.
+    """
+    done, _pending = wait({fut_dem, fut_osm}, return_when=FIRST_COMPLETED)
+    if any(fut.cancelled() or fut.exception() is not None for fut in done):
+        return
+    if fut_dem in done and fut_osm not in done:
+        _report_progress(callback, "fetching_osm", 19)
+    elif fut_osm in done and fut_dem not in done:
+        _report_progress(callback, "fetching_dem", 19)
 
 
 def _report_progress(callback: ProgressCallback | None, stage: str, pct: int) -> None:
@@ -501,6 +518,7 @@ def prepare_job_workspace(
             else None
         )
 
+        _report_pending_fetch(progress_callback, fut_dem, fut_osm)
         dem_raw_path = fut_dem.result()
         osm_raw_path = fut_osm.result()
 
@@ -555,15 +573,18 @@ def prepare_job_workspace(
 
     # 5. Compute WMM2025 declination at sheet center elevation & render collar SVGs
     declination = compute_declination(layout, elevation_m=terrain.center_elev_m)
+    is_dark = spec.color_mode == ColorMode.RED_DARK
     declination_svg = render_declination_svg(
         declination,
         resolved_dir / "declination.svg",
         bw=(spec.color_mode in (ColorMode.BW, ColorMode.NIGHT_RED)),
+        dark=is_dark,
     )
     grid_ref_svg = render_grid_ref_box_svg(
         mgrs_meta,
         layout,
         resolved_dir / "grid_ref_box.svg",
+        dark=is_dark,
     )
 
     # 6. Process optional tactical waypoints and graphics
@@ -796,6 +817,7 @@ def _assemble_pdf_with_supplements(
 ) -> Path:
     """Assemble ``[Atlas Index?] + [Elevation Profile?] + Map Sheet(s) + [Route Card?] + [RF Link Card?] + [100 mm Calibration?]``."""
     bw = spec.color_mode in (ColorMode.BW, ColorMode.NIGHT_RED)
+    dark = spec.color_mode == ColorMode.RED_DARK
     supp_dir = job_dir / "supplements"
     supp_dir.mkdir(parents=True, exist_ok=True)
     front_pages: list[Path] = []
@@ -833,7 +855,7 @@ def _assemble_pdf_with_supplements(
             batch_tasks.append(
                 (
                     "elevation-profile",
-                    _build_elevation_profile_payload(profile, strip_plan, anchor_layout, bw=bw),
+                    _build_elevation_profile_payload(profile, strip_plan, anchor_layout, bw=bw, dark=dark),
                     elev_pdf,
                 )
             )
@@ -879,6 +901,7 @@ def _assemble_pdf_with_supplements(
                     overlap_pct=overlap_pct,
                     route_utm=route_utm,
                     bw=bw,
+                    dark=dark,
                 ),
                 idx_pdf,
             )
@@ -897,7 +920,7 @@ def _assemble_pdf_with_supplements(
         batch_tasks.append(
             (
                 "route-card",
-                _build_route_card_payload(metrics, anchor_layout, anchor_declination, bw=bw),
+                _build_route_card_payload(metrics, anchor_layout, anchor_declination, bw=bw, dark=dark),
                 card_pdf,
             )
         )
@@ -919,7 +942,7 @@ def _assemble_pdf_with_supplements(
         batch_tasks.append(
             (
                 "rf-link-card",
-                _build_rf_link_card_payload(rf_profiles, anchor_layout, bw=bw),
+                _build_rf_link_card_payload(rf_profiles, anchor_layout, bw=bw, dark=dark),
                 rf_pdf,
             )
         )
@@ -935,6 +958,7 @@ def _assemble_pdf_with_supplements(
                     anchor_layout.page_height_mm,
                     spec.scale,
                     bw=bw,
+                    dark=dark,
                 ),
                 cal_pdf,
             )

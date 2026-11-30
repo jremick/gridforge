@@ -16,7 +16,7 @@ Use this skill whenever the user asks about MGRS coordinates, UTM zones, magneti
 1. **GridForge MCP tools (preferred when connected):**
    Call MCP tools directly — supporting hosts render interactive maps, RF Fresnel charts, and printable sheet viewers inline, while all hosts receive PNG visual cards and clickable links.
 2. **GridForge HTTP API (REST / OpenAPI):**
-   Discover server options via `GET /api/capabilities`, run fast calculations (`GET /api/geocode`, `POST /api/footprint`, `POST /api/rf-link-profile`, `POST /api/viewshed-preview`, `POST /api/route-metrics`, `POST /api/ruler-metrics`, `POST /api/strip-plan`), and submit synchronous renders via `POST /api/jobs?wait=true&timeout_s=120`.
+   Discover server options via `GET /api/capabilities`, run anonymous-safe planning calculations (`GET /api/geocode?q=...&near=lat,lon`, `POST /api/footprint`, `POST /api/route-metrics`, geodesic `POST /api/ruler-metrics`, `POST /api/strip-plan`), and call DEM/render/share endpoints (`POST /api/rf-link-profile`, `POST /api/viewshed-preview`, DEM-backed `POST /api/ruler-metrics`, `POST /api/shares`, and `POST /api/jobs?wait=true&timeout_s=120`). On hosted GridMaps (`GRIDFORGE_AUTH_MODE=hosted`, including `gridmaps.net`), non-browser REST and MCP callers must send a Personal Access Token (`Authorization: Bearer gf_...`) for `render_map`, `compute_viewshed`, `analyze_rf_link`, `create_share_link`, and DEM-backed ruler metrics — anonymous guests cannot complete browser Turnstile verification. Local `GRIDFORGE_AUTH_MODE=none` runs without a token.
 3. **GridForge Docker CLI (`ghcr.io/jremick/gridforge:latest`):**
    Use `gridforge inspect --json` for instant telemetry and `gridforge render --spec-file - --output /out/map.pdf --json` for structured headless rendering.
 
@@ -49,7 +49,8 @@ Default to `dem_source: "auto"` (5-way `AutoDEMSource` routes US → Canada → 
 
 - `color` — Daytime backcountry & tactical topographic map (default).
 - `bw` — Black-and-white laser printer edition (diagonal forest hatches, stippled scrub, crisp cased roads).
-- `night-red` — Red-headlamp safe (`R ≤ 61` on critical contours, trails, roads, water, grid, viewshed, and tactical layers so nothing washes out under 625–660 nm red light).
+- `night-red` — Red-headlamp-safe **print** palette. Low-red blue/slate ink on white paper (`R ≤ 61` on critical contours, trails, roads, water, grid, viewshed, and tactical layers) so nothing washes out under 625–660 nm red light. This id is unchanged for existing callers. It is not a dark or red-ink theme.
+- `red-dark` — Night-Red. Dark background and red-dominant ink, legible at night under red light.
 - `alpine` — Winter / ski-mountaineering (glacier-blue contours + boosted `30° / 35° / 45°+` avalanche slope shading; also set `carto.show_slope_shading: true`).
 
 ## 5. Workflows & Answers
@@ -58,7 +59,7 @@ Default to `dem_source: "auto"` (5-way `AutoDEMSource` routes US → Canada → 
 1. Call `answer_location_briefing` (or `geocode_place` → `preview_footprint` / `gridforge inspect --json`).
 2. Always report clearly:
    - **10 m MGRS** & **100 km Grid Square(s)**
-   - **UTM Zone & EPSG** (e.g. `55S / EPSG:32755`, GZD `55H`)
+   - **UTM Zone & EPSG** (e.g. `UTM Zone 55 South / EPSG:32755`, GZD `55H`). Never print the zone as `55S`; that string is also an MGRS grid-zone designator.
    - **WMM2025 Magnetic Declination** (+ annual change `°/yr`), **Grid Convergence**, and **G-M Angle** (degrees + NATO mils)
    - **True-Scale Ground Footprint** (`width × height km`) for the requested scale/paper
    - Recommended regional DEM, vertical datum, and trail/land overlays.

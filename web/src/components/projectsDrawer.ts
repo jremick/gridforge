@@ -5,7 +5,7 @@ import {
   jobThumbnailUrl,
 } from "../api";
 import { ICON_CLOSE, ICON_REFRESH } from "../icons";
-import { escapeHtml } from "../presets";
+import { escapeHtml, formatColorModeLabel } from "../presets";
 import type { SavedProject } from "../types";
 import { reportAbortAwareError } from "./lifecycle";
 
@@ -328,8 +328,9 @@ export class ProjectsDrawer {
             : "1:25,000";
         const paper =
           typeof s.paper === "string" ? s.paper.toUpperCase() : "A4";
-        const mode =
-          typeof s.color_mode === "string" ? s.color_mode : "color";
+        const mode = formatColorModeLabel(
+          typeof s.color_mode === "string" ? s.color_mode : "color"
+        );
         const center =
           typeof s.center === "string" ? s.center : "";
         const busy = this.busyIds.has(p.project_id);

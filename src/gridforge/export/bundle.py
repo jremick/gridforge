@@ -16,6 +16,7 @@ from gridforge.config import (
     WaypointCategory,
 )
 from gridforge.export._atomic import staged_archive
+from gridforge.geo.crs import utm_zone_label
 
 _ALREADY_COMPRESSED_SUFFIXES: frozenset[str] = frozenset(
     {".kmz", ".mbtiles", ".gpkg", ".sqlitedb", ".zip", ".jpg", ".jpeg", ".png", ".webp"}
@@ -201,7 +202,7 @@ def build_field_bundle_readme(
         f"Theme / Units    : {spec.color_mode.value} · {spec.units.value}",
         f"Center (WGS84)   : {spec.center_lat:.6f}, {spec.center_lon:.6f}",
         f"Center (MGRS)    : {workspace.mgrs_meta.center_mgrs_10m} ({layout.gzd})",
-        f"Projection       : EPSG:{layout.utm_epsg} (UTM Zone {layout.utm_zone}{layout.utm_hemisphere})",
+        f"Projection       : EPSG:{layout.utm_epsg} ({utm_zone_label(layout.utm_zone, layout.utm_hemisphere)})",
         f"Vertical Datum   : {workspace.vertical_datum}",
         f"G-M Angle        : {decl.gm_angle_deg:+.2f} deg ({decl.gm_angle_mils:+.0f} mils, {decl.model_name})",
         "",

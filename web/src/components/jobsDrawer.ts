@@ -16,7 +16,8 @@ import {
   formatDuration,
   formatStage,
 } from "../presets";
-import type { JobRecord } from "../types";
+import { elapsedSecondsSince, fetchWaitState } from "../jobProgress";
+import type { ColorMode, JobRecord } from "../types";
 
 export interface JobsDrawerCallbacks {
   onClose: () => void;
@@ -25,15 +26,31 @@ export interface JobsDrawerCallbacks {
   onDeleteJob: (jobId: string) => void;
 }
 
+function colorModeLabel(mode: ColorMode): string {
+  switch (mode) {
+    case "color":
+      return "Color";
+    case "bw":
+      return "B&W";
+    case "night-red":
+      return "Red-Light";
+    case "red-dark":
+      return "Night-Red";
+    case "alpine":
+      return "Alpine";
+    default: {
+      const exhaustive: never = mode;
+      return exhaustive;
+    }
+  }
+}
+
 function computeElapsedSeconds(job: JobRecord): number | null {
   if (typeof job.elapsed_seconds === "number") {
     return job.elapsed_seconds;
   }
   if (job.status === "running" && job.started_at) {
-    const startMs = Date.parse(job.started_at);
-    if (!Number.isNaN(startMs)) {
-      return Math.max(0, (Date.now() - startMs) / 1000);
-    }
+    return elapsedSecondsSince(job.started_at, Date.now());
   }
   return null;
 }
@@ -160,17 +177,23 @@ export class JobsDrawer {
   }
 
   tickElapsed(): void {
+    const now = Date.now();
     this.bodyEl
       .querySelectorAll<HTMLElement>("[data-elapsed-start]")
       .forEach((el) => {
         const started = el.dataset.elapsedStart;
         if (!started) return;
-        const startMs = Date.parse(started);
-        if (!Number.isNaN(startMs)) {
-          const secs = Math.max(0, (Date.now() - startMs) / 1000);
-          el.textContent = `Elapsed ${formatDuration(secs)}`;
-        }
+        const secs = elapsedSecondsSince(started, now);
+        if (secs !== null) el.textContent = `Elapsed ${formatDuration(secs)}`;
       });
+    this.bodyEl.querySelectorAll<HTMLElement>("[data-wait-hint]").forEach((el) => {
+      const started = el.dataset.startedAt;
+      if (!started) return;
+      const startMs = Date.parse(started);
+      if (Number.isNaN(startMs)) return;
+      const overdue = el.querySelector<HTMLElement>("[data-role='wait-overdue']");
+      if (overdue) overdue.hidden = now - startMs < 8 * 60 * 1000;
+    });
   }
 
   private renderJobs(): void {
@@ -189,19 +212,25 @@ export class JobsDrawer {
       .join("");
   }
 
+  private renderWaitHint(job: JobRecord): string {
+    const wait = fetchWaitState(job.status, job.stage || "", job.started_at, Date.now());
+    if (!wait.show) return "";
+    const startAttr = job.started_at
+      ? ` data-wait-hint data-started-at="${escapeHtml(job.started_at)}"`
+      : "";
+    return `
+          <div class="gf-job-wait-hint"${startAttr}>
+            This step can take several minutes while DEM, OSM and overlays download.
+            <span data-role="wait-overdue"${wait.overdue ? "" : " hidden"}>This is taking longer than usual.</span>
+          </div>`;
+  }
+
   private renderJobCard(job: JobRecord): string {
     const displayTitle =
       job.title?.trim() || job.center_mgrs || job.center || "Untitled Sheet";
     const scaleStr = `1:${job.scale.toLocaleString()}`;
     const paperStr = `${job.paper.toUpperCase()} ${job.orientation === "landscape" ? "Landscape" : "Portrait"}`;
-    const modeStr =
-      job.color_mode === "bw"
-        ? "B&W"
-        : job.color_mode === "night-red"
-          ? "Night Red"
-          : job.color_mode === "alpine"
-            ? "Alpine"
-            : "Color";
+    const modeStr = colorModeLabel(job.color_mode);
     const cols = job.grid_cols ?? 1;
     const rows = job.grid_rows ?? 1;
     const atlasStr = cols * rows > 1 ? ` · ${cols}×${rows} Atlas` : "";
@@ -328,6 +357,7 @@ export class JobsDrawer {
           <div class="gf-progress-track">
             <div class="gf-progress-fill ${progressClass}" style="width: ${pct}%"></div>
           </div>
+          ${this.renderWaitHint(job)}
         </div>
 
         <div class="gf-job-metrics">

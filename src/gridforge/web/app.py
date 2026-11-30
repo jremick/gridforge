@@ -51,6 +51,7 @@ from gridforge.geo.crs import (
     compute_atlas_layouts,
     compute_sheet_layout,
     get_utm_to_wgs84_transformer,
+    haversine_km,
     parse_center,
 )
 from gridforge.geo.declination import compute_declination
@@ -72,6 +73,7 @@ from gridforge.web.access import (
 )
 from gridforge.web.auth import (
     OAUTH_STATE_COOKIE_NAME,
+    TURNSTILE_REQUIRED_DETAIL,
     AuthConfig,
     AuthContext,
     AuthManager,
@@ -185,7 +187,10 @@ NOMINATIM_USER_AGENT: str = "gridforge/0.1 (+https://github.com/jremick/gridforg
 _GEOCODE_CACHE_TTL_S: float = 300.0
 _GEOCODE_CACHE_MAX: int = 256
 _geocode_lock = threading.Lock()
-_geocode_cache: OrderedDict[tuple[str, int], tuple[float, list[GeocodeResult]]] = OrderedDict()
+_geocode_cache: OrderedDict[
+    tuple[str, int, tuple[float, float] | None],
+    tuple[float, list[GeocodeResult]],
+] = OrderedDict()
 _GEOCODE_PROVIDER_SLOT = threading.BoundedSemaphore(1)
 
 _ORIG_HTTPX_GET = httpx.get
@@ -448,18 +453,60 @@ _MEDIA_TYPES: dict[str, str] = {
 }
 
 
+def _parse_geocode_near(near: str | None) -> tuple[float, float] | None:
+    """Parse an optional ``lat,lon`` bias. ``None`` means no bias."""
+    if near is None or not str(near).strip():
+        return None
+    try:
+        lat, lon, _mgrs = parse_center(str(near).strip())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="near must be a 'lat,lon' pair inside UTM bounds.",
+        ) from exc
+    return (lat, lon)
+
+
+def _nominatim_viewbox(lat: float, lon: float, delta_deg: float = 0.75) -> str:
+    """Nominatim viewbox ``left,top,right,bottom`` clamped to valid WGS 84 bounds. Bias only (``bounded=0``)."""
+    left = max(-180.0, lon - delta_deg)
+    right = min(180.0, lon + delta_deg)
+    top = min(90.0, lat + delta_deg)
+    bottom = max(-90.0, lat - delta_deg)
+    return f"{left:.4f},{top:.4f},{right:.4f},{bottom:.4f}"
+
+
+def _rank_geocode_results(
+    results: list[GeocodeResult],
+    near: tuple[float, float] | None,
+) -> list[GeocodeResult]:
+    if near is None or len(results) < 2:
+        return results
+    lat, lon = near
+    return sorted(results, key=lambda item: haversine_km(lat, lon, item.lat, item.lon))
+
+
 def _search_nominatim(
     query: str,
     limit: int = 5,
     *,
+    near: tuple[float, float] | None = None,
     on_cache_miss: Callable[[], None] | None = None,
 ) -> list[GeocodeResult]:
-    """Search OSM Nominatim with in-memory LRU/TTL cache and graceful offline fallback."""
+    """Search OSM Nominatim with in-memory LRU/TTL cache.
+
+    Provider failures raise HTTP 502. A genuine empty hit stays an empty list.
+    When the query has three or more words and Nominatim returns nothing, retry
+    once with the first two words (same ``near`` bias, checking cache first and
+    counting any upstream miss against the existing miss budget).
+    """
     cleaned = query.strip()
     if len(cleaned) < 2:
         return []
 
-    cache_key = (cleaned.lower(), limit)
+    # Round to 0.1 deg (~11 km) so small map pans reuse cached results within the ±0.75 deg viewbox.
+    near_key = None if near is None else (round(near[0], 1), round(near[1], 1))
+    cache_key = (cleaned.lower(), limit, near_key)
     now = time.monotonic()
     with _geocode_lock:
         cached = _geocode_cache.get(cache_key)
@@ -480,11 +527,49 @@ def _search_nominatim(
     try:
         if on_cache_miss is not None:
             on_cache_miss()
-        results = _fetch_nominatim(cleaned, limit)
+        results = _fetch_nominatim(cleaned, limit, near=near)
         if results is None:
-            return []
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Geocoding provider unavailable.",
+            )
+        short_key: tuple[str, int, tuple[float, float] | None] | None = None
+        short_results_to_cache: list[GeocodeResult] | None = None
+        if not results:
+            words = cleaned.split()
+            if len(words) >= 3:
+                shortened = " ".join(words[:2])
+                if shortened.lower() != cleaned.lower():
+                    short_key = (shortened.lower(), limit, near_key)
+                    cached_short: list[GeocodeResult] | None = None
+                    with _geocode_lock:
+                        entry = _geocode_cache.get(short_key)
+                        if entry is not None:
+                            ts_s, items_s = entry
+                            if time.monotonic() - ts_s <= _GEOCODE_CACHE_TTL_S:
+                                _geocode_cache.move_to_end(short_key)
+                                cached_short = list(items_s)
+                            else:
+                                _geocode_cache.pop(short_key, None)
+                    if cached_short is not None:
+                        results = cached_short
+                    else:
+                        if on_cache_miss is not None:
+                            on_cache_miss()
+                        retry = _fetch_nominatim(shortened, limit, near=near)
+                        if retry is None:
+                            raise HTTPException(
+                                status_code=status.HTTP_502_BAD_GATEWAY,
+                                detail="Geocoding provider unavailable.",
+                            )
+                        results = _rank_geocode_results(retry, near)
+                        short_results_to_cache = results
+        results = _rank_geocode_results(results, near)
         with _geocode_lock:
-            _geocode_cache[cache_key] = (time.monotonic(), results)
+            now_store = time.monotonic()
+            if short_key is not None and short_results_to_cache is not None:
+                _geocode_cache[short_key] = (now_store, short_results_to_cache)
+            _geocode_cache[cache_key] = (now_store, results)
             while len(_geocode_cache) > _GEOCODE_CACHE_MAX:
                 _geocode_cache.popitem(last=False)
         return list(results)
@@ -492,19 +577,29 @@ def _search_nominatim(
         _GEOCODE_PROVIDER_SLOT.release()
 
 
-def _fetch_nominatim(query: str, limit: int) -> list[GeocodeResult] | None:
+def _fetch_nominatim(
+    query: str,
+    limit: int,
+    *,
+    near: tuple[float, float] | None = None,
+) -> list[GeocodeResult] | None:
     url = os.environ.get("GRIDFORGE_NOMINATIM_URL", NOMINATIM_URL).strip()
+    params = {"format": "jsonv2", "limit": str(limit), "q": query}
+    if near is not None:
+        lat, lon = near
+        params["viewbox"] = _nominatim_viewbox(lat, lon)
+        params["bounded"] = "0"
     try:
         resp = _nominatim_http_get(
             url,
-            params={"format": "jsonv2", "limit": str(limit), "q": query},
+            params=params,
             headers={"User-Agent": NOMINATIM_USER_AGENT, "Accept": "application/json"},
             timeout=5.0,
         )
         resp.raise_for_status()
         payload = resp.json()
     except Exception as exc:
-        logger.debug("Geocode lookup unavailable (%s); returning empty results", type(exc).__name__)
+        logger.debug("Geocode lookup unavailable (%s)", type(exc).__name__)
         return None
 
     if not isinstance(payload, list):
@@ -526,6 +621,11 @@ def _fetch_nominatim(query: str, limit: int) -> list[GeocodeResult] | None:
             continue
         short_name = str(item.get("name") or "").strip() or display_name.split(",", 1)[0].strip()
         place_type = str(item.get("type") or item.get("class") or "place").strip() or "place"
+        raw_importance = item.get("importance")
+        try:
+            importance = float(raw_importance) if raw_importance is not None else None
+        except (TypeError, ValueError):
+            importance = None
         results.append(
             GeocodeResult(
                 display_name=display_name,
@@ -533,6 +633,7 @@ def _fetch_nominatim(query: str, limit: int) -> list[GeocodeResult] | None:
                 lat=round(lat, 6),
                 lon=round(lon, 6),
                 type=place_type,
+                importance=importance,
             )
         )
 
@@ -996,7 +1097,9 @@ def _build_llms_txt(auth_config: AuthConfig) -> str:
     auth_note = (
         "Hosted mode: use a signed-in browser session to mint a personal access token (`gf_...`) "
         "via `POST /api/auth/api-keys`. Send it as `Authorization: Bearer <token>` or "
-        "`X-API-Key: <token>` for permitted Studio operations."
+        "`X-API-Key: <token>` for permitted Studio operations. Anonymous non-browser/MCP callers "
+        "cannot complete Cloudflare Turnstile on `POST /api/jobs`, `POST /api/viewshed-preview`, "
+        "`POST /api/rf-link-profile`, `POST /api/shares`, or DEM-backed `POST /api/ruler-metrics`."
         if auth_config.auth_mode == "hosted"
         else (
             "Local mode with `GRIDFORGE_API_KEY` enabled: send `Authorization: Bearer <key>` "
@@ -1005,6 +1108,7 @@ def _build_llms_txt(auth_config: AuthConfig) -> str:
             else "Local mode (`auth_mode=none`): no login required."
         )
     )
+    hosted_pat_suffix = " (hosted: requires `Bearer gf_...` or browser Turnstile)" if auth_config.auth_mode == "hosted" else ""
     return "\n".join(
         [
             f"# {auth_config.brand_name} (v{__version__})",
@@ -1022,10 +1126,11 @@ def _build_llms_txt(auth_config: AuthConfig) -> str:
             "- Completed jobs include short-lived HMAC-signed `signed_download_url` (`?sig=...`) and page preview `signed_preview_url` links usable directly without cookies or Bearer headers.",
             "",
             "## Key HTTP Workflows",
-            f"- Instant planning & briefing: `GET {p('/api/geocode')}?q=...`, `POST {p('/api/footprint')}`, `POST {p('/api/rf-link-profile')}`, `POST {p('/api/viewshed-preview')}`, `POST {p('/api/route-metrics')}`, `POST {p('/api/ruler-metrics')}`, `POST {p('/api/strip-plan')}`",
-            f"- Render printable PDF / GeoPDF / ATAK MBTiles / Garmin KMZ / OsmAnd / Field Bundle ZIP: `POST {p('/api/jobs')}?wait=true&timeout_s=120` (returns `200 OK` when finished, or omit `wait` for async `202 Accepted` + poll `GET {p('/api/jobs/{job_id}')}`)",
+            f"- Instant planning & briefing (anonymous-safe): `GET {p('/api/geocode')}?q=...&near=lat,lon`, `POST {p('/api/footprint')}`, `POST {p('/api/route-metrics')}`, `POST {p('/api/ruler-metrics')}` (geodesic), `POST {p('/api/strip-plan')}`",
+            f"- DEM-backed RF & viewshed analysis{hosted_pat_suffix}: `POST {p('/api/rf-link-profile')}`, `POST {p('/api/viewshed-preview')}`, `POST {p('/api/ruler-metrics')}` (with `dem_source`/`pack_id`)",
+            f"- Render printable PDF / GeoPDF / ATAK MBTiles / Garmin KMZ / OsmAnd / Field Bundle ZIP{hosted_pat_suffix}: `POST {p('/api/jobs')}?wait=true&timeout_s=120` (returns `200 OK` when finished, or omit `wait` for async `202 Accepted` + poll `GET {p('/api/jobs/{job_id}')}`)",
             f"- Inspect rendered PDF pages as PNG: `GET {p('/api/jobs/{job_id}/pages')}` and `GET {p('/api/jobs/{job_id}/pages/{page_num}.png')}?width=1200`",
-            f"- Share interactive Studio map links: `POST {p('/api/shares')}` -> `/?share={{share_id}}`",
+            f"- Share interactive Studio map links{hosted_pat_suffix}: `POST {p('/api/shares')}` -> `/?share={{share_id}}`",
             "",
             "## CLI for Coding Agents",
             "- Render from JSON spec: `gridforge render --spec-file spec.json --output map.pdf --json` (pass `--spec-file -` for stdin)",
@@ -2450,8 +2555,14 @@ def create_app(
         request: Request,
         q: str = Query(default="", max_length=200),
         limit: int = Query(default=5, ge=1, le=10),
+        near: str | None = Query(
+            default=None,
+            max_length=40,
+            description="Optional 'lat,lon' bias toward the current map. Does not exclude distant matches.",
+        ),
     ) -> GeocodeResponse:
         ctx = auth_manager.resolve_request_context(request, issue_guest_cookie=False)
+        parsed_near = _parse_geocode_near(near)
 
         def on_miss() -> None:
             enforce_and_record_geocode_miss(
@@ -2462,7 +2573,11 @@ def create_app(
                 cfg=limits_config,
             )
 
-        return GeocodeResponse(results=_search_nominatim(q, limit=limit, on_cache_miss=on_miss))
+        if parsed_near is None:
+            results = _search_nominatim(q, limit=limit, on_cache_miss=on_miss)
+        else:
+            results = _search_nominatim(q, limit=limit, near=parsed_near, on_cache_miss=on_miss)
+        return GeocodeResponse(results=results)
 
     @application.post(
         "/api/footprint",
@@ -2684,7 +2799,7 @@ def create_app(
             elif is_form and (content_length is None or content_length > 512 * 1024):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Human verification (Turnstile) is required.",
+                    detail=TURNSTILE_REQUIRED_DETAIL,
                 )
 
         pre_upload_limits_checked = False

@@ -1,6 +1,6 @@
 # GridForge Cartographic Styling & QML Guide
 
-GridForge ships dedicated **Color** (NATO / USGS topographic) and **B&W** (high-contrast monochrome laser-print) cartographic themes as native **QGIS 3.40 LTR `.qml`** files in `assets/styles/{color,bw}/` paired with parameterized SVG map symbols in `assets/icons/`.
+GridForge ships 5 dedicated cartographic themes — **Color** (NATO / USGS topographic), **B&W** (high-contrast monochrome laser-print), **Red-Light Safe (`night-red`)** (low-red blue/slate ink on white paper for red headlamps), **Night-Red (`red-dark`)** (dark `#14080B` ground with red-dominant ink and crimson shaded relief for night adaptation), and **Alpine** (glacier-blue contours + avalanche slope bands) — as native **QGIS 3.40 LTR `.qml`** files in `assets/styles/{color,bw,night-red,red-dark,alpine}/` paired with parameterized SVG map symbols in `assets/icons/`.
 
 This guide explains how the rendering stack works, how to customize styles interactively in **QGIS Desktop**, and how to regenerate native `.qml` files programmatically.
 
@@ -26,7 +26,10 @@ assets/
 ├── icons/                # Parameterized SVG markers (huts, campgrounds, trigs, towers, etc.)
 └── styles/
     ├── color/            # Native QGIS 3.40 Color theme .qml files (one per layer role)
-    └── bw/               # Native QGIS 3.40 Laser-Print B&W theme .qml files
+    ├── bw/               # Native QGIS 3.40 Laser-Print B&W theme .qml files
+    ├── night-red/        # Native QGIS 3.40 Red-Light Safe (print) theme .qml files
+    ├── red-dark/         # Native QGIS 3.40 Night-Red (dark-ground) theme .qml files
+    └── alpine/           # Native QGIS 3.40 Alpine / Winter theme .qml files
 ```
 
 Every `.qml` file corresponds to a canonical layer role defined in `STYLE_ROLES` inside [`src/gridforge/render/styles.py`](../src/gridforge/render/styles.py) (e.g., `contours.qml`, `transport.qml`, `au_state_trails.qml`, `au_state_pois.qml`, `mgrs_grid_1km.qml`).
@@ -67,7 +70,7 @@ To visually experiment with line weights, color ramps, label placement, or hatch
 
 Because GridForge dynamically adapts line widths, contour labels, and icon sizes across `1:15,000`, `1:24,000`, `1:25,000`, `1:48,000`, and `1:50,000` (and honors `CartoOptions` toggles like `--contour-density`, `--hillshade-strength`, and `--label-density`), the canonical style builders live in [`src/gridforge/render/styles.py`](../src/gridforge/render/styles.py).
 
-After editing any `_build_*_style()` function in `src/gridforge/render/styles.py`, regenerate **all** native QGIS 3.40 `.qml` files in `assets/styles/{color,bw}/` cleanly inside the Docker container:
+After editing any `_build_*_style()` function in `src/gridforge/render/styles.py`, regenerate **all** native QGIS 3.40 `.qml` files in `assets/styles/{color,bw,night-red,red-dark,alpine}/` cleanly inside the Docker container:
 
 ```bash
 docker run --rm -v "$(pwd):/app" gridforge:dev python3 -m gridforge.render.styles

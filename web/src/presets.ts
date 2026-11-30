@@ -575,10 +575,17 @@ export const COLOR_MODE_OPTIONS: readonly {
   },
   {
     value: "night-red",
-    label: "Night (Red-Light)",
-    swatch: "#38BDF8",
-    palette: ["#0F172A", "#0EA5E9", "#2DD4BF"],
-    hint: "Red-headlamp safe (zero red or orange critical ink)",
+    label: "Red-Light Safe",
+    swatch: "#1B3A4B",
+    palette: ["#FAF9F7", "#1B3A4B", "#123E78"],
+    hint: "Blue/slate ink on white paper, legible under a red headlamp. Not a dark or red-ink theme.",
+  },
+  {
+    value: "red-dark",
+    label: "Night-Red",
+    swatch: "#FF4A4A",
+    palette: ["#14080B", "#FF4A4A", "#FFD2D2"],
+    hint: "Dark background with red-dominant ink for night use under red light",
   },
   {
     value: "alpine",
@@ -1276,6 +1283,18 @@ export function buildCliCommand(state: AppFormState): CliCopyResult {
   }
 
   return { command: args.join(" ") };
+}
+
+export function formatUtmZone(
+  zone: number,
+  hemisphere: "N" | "S"
+): string {
+  return `${zone} ${hemisphere === "S" ? "South" : "North"}`;
+}
+
+export function formatColorModeLabel(mode: string): string {
+  const match = COLOR_MODE_OPTIONS.find((opt) => opt.value === mode);
+  return match ? match.label : mode;
 }
 
 export function escapeHtml(input: string): string {

@@ -1197,7 +1197,12 @@ export class SidebarPanel {
       this.geocodeAbort = controller;
       this.showGeocodeStatus("Searching places…");
       try {
-        const res = await fetchGeocode(value, 5, controller.signal);
+        const res = await fetchGeocode(
+          value,
+          5,
+          controller.signal,
+          `${this.state.lat.toFixed(5)},${this.state.lon.toFixed(5)}`
+        );
         if (controller.signal.aborted) return;
         if (res.results.length > 0 && res.results[0]) {
           this.choosePlace(res.results[0]);
@@ -1209,7 +1214,7 @@ export class SidebarPanel {
         if (!controller.signal.aborted) {
           if (
             err instanceof ApiError &&
-            (err.status === 429 || err.status === 503)
+            (err.status === 429 || err.status === 502 || err.status === 503)
           ) {
             this.showGeocodeStatus(err.message);
             this.callbacks.onApiError?.(err, "geocode");
@@ -2093,7 +2098,12 @@ export class SidebarPanel {
     this.showGeocodeStatus("Searching places…");
 
     try {
-      const res = await fetchGeocode(query, 5, controller.signal);
+      const res = await fetchGeocode(
+        query,
+        5,
+        controller.signal,
+        `${this.state.lat.toFixed(5)},${this.state.lon.toFixed(5)}`
+      );
       if (controller.signal.aborted) return;
       this.geocodeResults = res.results;
       this.geocodeHighlightIdx = res.results.length > 0 ? 0 : -1;
@@ -2106,7 +2116,7 @@ export class SidebarPanel {
       if (!controller.signal.aborted) {
         if (
           err instanceof ApiError &&
-          (err.status === 429 || err.status === 503)
+          (err.status === 429 || err.status === 502 || err.status === 503)
         ) {
           this.showGeocodeStatus(err.message);
           this.callbacks.onApiError?.(err, "geocode");

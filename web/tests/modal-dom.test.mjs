@@ -1023,6 +1023,7 @@ test("ProjectsDrawer renders Share action per saved project and triggers callbac
       });
 
       await drawer.refresh();
+      assert.match(container.textContent, /Alpine/);
       const shareBtn = container.querySelector("button[data-proj-action='share']");
       assert.ok(shareBtn);
       shareBtn.click();
@@ -1545,11 +1546,38 @@ test("TelemetryBar.resetWorkspace closes account menu, clears share truncation s
     assert.equal(shareNote.hidden, false);
     assert.equal(shortBox.hidden, false);
 
+    bar.updateFootprint({
+      center_mgrs_10m: "55H EU 0482 5444",
+      utm_zone: 55,
+      utm_hemisphere: "S",
+      utm_epsg: 32755,
+      ground_width_km: 4.5,
+      ground_height_km: 6.4,
+      frame_width_mm: 180,
+      frame_height_mm: 256,
+      page_width_mm: 210,
+      page_height_mm: 297,
+      declination: {
+        model_name: "WMM2025",
+        decimal_year: 2026.9,
+        magnetic_declination_deg: 11.8,
+        annual_change_deg: 0.02,
+        grid_convergence_deg: 0.4,
+        gm_angle_deg: 11.4,
+        gm_angle_mils: 203,
+      },
+    });
+    const utmEl = container.querySelector("[data-role='utm']");
+    assert.match(utmEl.textContent, /55 South/);
+    assert.doesNotMatch(utmEl.textContent, /55S/);
+    assert.equal(utmEl.title, "UTM Zone 55 South (EPSG:32755)");
+
     bar.resetWorkspace();
     assert.equal(accountMenu.hidden, true);
     assert.equal(shareNote.hidden, true);
     assert.equal(shortBox.hidden, true);
     assert.equal(container.querySelector("[data-role='mgrs']").textContent, "—");
+    assert.equal(utmEl.textContent, "—");
   });
 });
 

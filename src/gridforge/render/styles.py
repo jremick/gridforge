@@ -17,6 +17,7 @@ Provides:
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -119,10 +120,12 @@ _LABELED_ROLES: frozenset[str] = frozenset(
 _NATIVE_QML_MARKER = "gridforge-pyqgis-exported"
 _DEFAULT_CARTO = CartoOptions()
 
-# 4-theme military/topographic palette tables.
-# CRITICAL for `night-red`: every critical feature (contours, roads, trails, grid, POIs,
-# waypoints, tactical graphics) has low Red-channel reflectance (R <= 61) so nothing
-# disappears under a 625-660 nm red headlamp!
+# Cartographic palette tables.
+# `night-red` is the red-headlamp-safe PRINT palette: every critical feature (contours,
+# roads, trails, grid, POIs, waypoints, tactical graphics) has low Red-channel reflectance
+# (R <= 61) on a near-white ground so the ink stays dark under a 625-660 nm red headlamp.
+# `red-dark` is the true Night-Red theme: a dark ground and red-dominant ink that stays
+# legible on a night screen and under red light (red lines against a dark field).
 _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
     ColorMode.COLOR: {
         "bg": "#FAF9F5",
@@ -205,7 +208,7 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
         "au_dry_hatch": "#4B8EC2",
         "au_dry_bg": "#CBE3F2",
         "state_fire_trail": "#D95F02",
-        "state_4wd": "#7F4F24",
+        "state_4wd": "#5A2D0C",
         "state_walk": "#A63603",
         "state_fire_label": "#A83F00",
         "state_walk_label": "#6B2A0A",
@@ -444,7 +447,7 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
         "au_dry_hatch": "#266D9E",
         "au_dry_bg": "#C2DFEE",
         "state_fire_trail": "#123E78",
-        "state_4wd": "#1B4D5C",
+        "state_4wd": "#0E2F6B",
         "state_walk": "#0D4E68",
         "state_fire_label": "#0B2C59",
         "state_walk_label": "#0D3B4F",
@@ -491,6 +494,135 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
         "military_outline": "#182A47",
         "aeroway_bg": "#E4E8EC",
         "aeroway_stroke": "#2B3D4F",
+    },
+    ColorMode.RED_DARK: {
+        "bg": "#14080B",
+        "halo": "#14080B",
+        "ink": "#FFD2D2",
+        "ink_dark": "#FFB4B4",
+        "ink_soft": "#E8A0A0",
+        "danger": "#FF2E2E",
+        "accent_blue": "#FF5C5C",
+        "accent_blue_dark": "#C43A3A",
+        "contour_idx": "#FF4A4A",
+        "contour_minor": "#C43838",
+        "contour_label": "#FFC6C6",
+        "water_fill": "#3A141A",
+        "water_stroke": "#FF8E98",
+        "river": "#FF9AA6",
+        "stream": "#E0707A",
+        "water_label": "#FFB8C0",
+        "nhd_perennial": "#FF8A96",
+        "nhd_intermit": "#E07080",
+        "nhd_ephem": "#C45868",
+        "enc_depth": "#FF7080",
+        "motorway_casing": "#2A080A",
+        "motorway_fill": "#FF5533",
+        "motorway_center": "#FFD4CC",
+        "primary_casing": "#3A1012",
+        "primary_fill": "#FF7A4A",
+        "secondary_casing": "#4A1818",
+        "secondary_fill": "#FFB080",
+        "tertiary_casing": "#5A2828",
+        "tertiary_fill": "#FFE0D6",
+        "service_casing": "#4A2024",
+        "service_fill": "#F0C8C0",
+        "track": "#E8A090",
+        "track_rough": "#D08070",
+        "trail": "#FFB0A0",
+        "cliff": "#C08078",
+        "barrier": "#A06058",
+        "rail": "#FFD0C8",
+        "runway_fill": "#5A3030",
+        "taxiway_casing": "#3A1818",
+        "taxiway_fill": "#C09088",
+        "power": "#FF9090",
+        "au_power": "#E07070",
+        "au_sub": "#C05050",
+        "pipeline": "#FF70C0",
+        "shield_stroke": "#FF4040",
+        "exit_stroke": "#FF6040",
+        "exit_text": "#FFD0C0",
+        "building_fill": "#3A2024",
+        "building_stroke": "#FF8080",
+        "substation_hatch": "#C06060",
+        "substation_bg": "#2A1418",
+        "substation_outline": "#FF7070",
+        "pylon": "#E07070",
+        "viewpoint": "#FFB0A0",
+        "grid_1km": "#FF6666",
+        "grid_100km": "#FF9090",
+        "zone_boundary": "#FF50A0",
+        "square_label": "#FFB0B0",
+        "overlay_accent": "#FF6080",
+        "fema_stroke": "#FF7070",
+        "fema_hatch": "#E05858",
+        "fema_bg": "#6A2828",
+        "fema_mod_hatch": "#C04848",
+        "fema_mod_outline": "#FF8080",
+        "fema_label": "#FFC0C0",
+        "park_stroke": "#FF7070",
+        "park_ipa_stroke": "#E06070",
+        "park_label": "#FFC0C0",
+        "public_np_stroke": "#FF6868",
+        "public_nf_stroke": "#E05858",
+        "public_blm_stroke": "#FF8880",
+        "public_label": "#FFC8C0",
+        "au_bore": "#FF8088",
+        "au_bore_label": "#FFC0C4",
+        "au_hydro_major": "#FF8A96",
+        "au_hydro_minor": "#E07080",
+        "au_hydro_nonper": "#C06070",
+        "au_dry_hatch": "#A05058",
+        "au_dry_bg": "#2C1418",
+        "state_fire_trail": "#FF6A28",
+        "state_4wd": "#FFD0A8",
+        "state_walk": "#E09080",
+        "state_fire_label": "#FFC8B0",
+        "state_walk_label": "#FFD0C0",
+        "poi_hut": "#FF8860",
+        "poi_camp": "#FF7070",
+        "poi_lookout": "#FFB070",
+        "poi_hc_label": "#FFD8C8",
+        "wp_route": "#FF5050",
+        "wp_camp": "#FF7070",
+        "wp_camp_border": "#FFB0A0",
+        "wp_water": "#FF8090",
+        "wp_water_border": "#FFC0C8",
+        "wp_hazard": "#FF3030",
+        "wp_hazard_border": "#FFB0B0",
+        "wp_lz": "#FF9060",
+        "wp_lz_border": "#FFD0B0",
+        "wp_std": "#FF6060",
+        "wp_std_border": "#FFC0C0",
+        "wp_label": "#FFE0E0",
+        "viewshed_ring": "#FF6870",
+        "viewshed_obs": "#FF4048",
+        "viewshed_obs_out": "#FFB0B4",
+        "tactical_sector": "#FF5060",
+        "tactical_ring": "#FF7070",
+        "tactical_line": "#FF5858",
+        "tactical_rf_line": "#FF8090",
+        "tactical_label": "#FFD0D0",
+        "conifer_icon": "#E07070",
+        "conifer_bg": "#241014",
+        "decid_icon": "#C06060",
+        "decid_bg": "#281216",
+        "mixed_bg": "#221014",
+        "scrub_bg": "#2A1614",
+        "park_lc_bg": "#261214",
+        "park_lc_stroke": "#C05858",
+        "wetland_hatch": "#E07080",
+        "wetland_bg": "#2A1218",
+        "rock_bg": "#2C1818",
+        "urban_bg": "#301818",
+        "glacier_bg": "#3A2024",
+        "glacier_stroke": "#FFA0A8",
+        "military_hatch": "#C05050",
+        "military_bg": "#241014",
+        "military_outline": "#FF7070",
+        "aeroway_bg": "#2A1618",
+        "aeroway_stroke": "#E08080",
     },
     ColorMode.ALPINE: {
         "bg": "#F8FBFE",
@@ -573,7 +705,7 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
         "au_dry_hatch": "#3E84B8",
         "au_dry_bg": "#C7E2F4",
         "state_fire_trail": "#C44914",
-        "state_4wd": "#4A5D70",
+        "state_4wd": "#6B3A22",
         "state_walk": "#8C2D12",
         "state_fire_label": "#94320A",
         "state_walk_label": "#66210D",
@@ -627,6 +759,11 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
 def _pal(color_mode: ColorMode, key: str) -> str:
     """Look up a cartographic theme color hex for ``color_mode``."""
     return _THEME_PALETTE.get(color_mode, _THEME_PALETTE[ColorMode.COLOR])[key]
+
+
+def _normalize_bundled_icon_paths(text: str) -> str:
+    """Normalize exported SVG icon paths to ``/app/assets/icons`` for container portability."""
+    return re.sub(r"/[^\"'<>\s]*?/assets/icons", "/app/assets/icons", text)
 
 
 def _is_bw(color_mode: ColorMode) -> bool:
@@ -731,6 +868,13 @@ def _hillshade_params(
             HillshadeStrength.LIGHT: (0.14, 24, 0),
             HillshadeStrength.NORMAL: (0.24, 18, 2),
             HillshadeStrength.STRONG: (0.36, 10, 6),
+        }
+    elif color_mode == ColorMode.RED_DARK:
+        # Dark ground with Screen + crimson colorize: lift sunlit ridges while keeping shadows dark.
+        table = {
+            HillshadeStrength.LIGHT: (0.36, -24, 22),
+            HillshadeStrength.NORMAL: (0.54, -20, 26),
+            HillshadeStrength.STRONG: (0.72, -14, 30),
         }
     else:
         table = {
@@ -1351,7 +1495,13 @@ def _powerline_symbol(color_hex: str, render_pass: int = 2, wf: float = 1.0) -> 
     return sym
 
 
-def _pipeline_symbol(color_hex: str, render_pass: int = 2, wf: float = 1.0) -> Any:
+def _pipeline_symbol(
+    color_hex: str,
+    render_pass: int = 2,
+    wf: float = 1.0,
+    *,
+    bg_hex: str = "#FFFFFF",
+) -> Any:
     """Distinct topo pipeline symbol: dash-dot line with hollow circle valve markers."""
     from qgis.core import (
         QgsLineSymbol,
@@ -1381,7 +1531,7 @@ def _pipeline_symbol(color_hex: str, render_pass: int = 2, wf: float = 1.0) -> A
     ring = QgsMarkerSymbol.createSimple(
         {
             "name": "circle",
-            "color": "#FFFFFF",
+            "color": bg_hex,
             "outline_color": color_hex,
             "outline_width": f"{0.22 * wf:.3f}",
             "outline_width_unit": "MM",
@@ -1630,7 +1780,7 @@ def _build_landcover_style(
                 _pal(color_mode, "glacier_bg"),
                 stroke_hex=_pal(color_mode, "glacier_stroke"),
                 stroke_mm=0.18 if color_mode == ColorMode.ALPINE else 0.14,
-                stroke_style="dash" if color_mode == ColorMode.NIGHT_RED else "solid",
+                stroke_style="dash" if color_mode in (ColorMode.NIGHT_RED, ColorMode.RED_DARK) else "solid",
             ),
         )
         _add_rule(
@@ -1733,13 +1883,24 @@ def _build_hillshade_style(
     carto: CartoOptions = _DEFAULT_CARTO,
 ) -> None:
     from qgis.core import QgsBilinearRasterResampler, QgsSingleBandGrayRenderer
-    from qgis.PyQt.QtGui import QPainter
+    from qgis.PyQt.QtGui import QColor, QPainter
 
     opacity, brightness, contrast = _hillshade_params(color_mode, carto.hillshade_strength)
     renderer = QgsSingleBandGrayRenderer(layer.dataProvider(), 1)
     renderer.setOpacity(opacity)
     layer.setRenderer(renderer)
-    layer.setBlendMode(QPainter.CompositionMode_Multiply)
+
+    if color_mode == ColorMode.RED_DARK:
+        # Screen blend + crimson colorize lifts sunlit slopes on the dark #14080B ground
+        # while keeping shaded valleys dark (Multiply on #14080B crushes relief to flat black).
+        layer.setBlendMode(QPainter.CompositionMode_Screen)
+        if layer.hueSaturationFilter() is not None:
+            hsf = layer.hueSaturationFilter()
+            hsf.setColorizeOn(True)
+            hsf.setColorizeColor(QColor("#781A28"))
+            hsf.setColorizeStrength(100)
+    else:
+        layer.setBlendMode(QPainter.CompositionMode_Multiply)
 
     if layer.resampleFilter() is not None:
         layer.resampleFilter().setZoomedInResampler(QgsBilinearRasterResampler())
@@ -1782,6 +1943,8 @@ def _build_slope_shading_style(
             renderer.setOpacity(0.68)
         elif color_mode == ColorMode.NIGHT_RED:
             renderer.setOpacity(0.62)
+        elif color_mode == ColorMode.RED_DARK:
+            renderer.setOpacity(0.62)
         elif bw:
             renderer.setOpacity(0.65)
         else:
@@ -1804,6 +1967,15 @@ def _build_slope_shading_style(
                 QgsColorRampShader.ColorRampItem(44.999, QColor(40, 53, 147, 225), "35°–45°"),
                 QgsColorRampShader.ColorRampItem(49.999, QColor(26, 35, 100, 235), "45°–50°"),
                 QgsColorRampShader.ColorRampItem(90.0, QColor(12, 18, 56, 245), ">= 50°"),
+            ]
+        elif color_mode == ColorMode.RED_DARK:
+            items = [
+                QgsColorRampShader.ColorRampItem(26.999, QColor(0, 0, 0, 0), "< 27°"),
+                QgsColorRampShader.ColorRampItem(29.999, QColor(180, 48, 48, 170), "27°–30°"),
+                QgsColorRampShader.ColorRampItem(34.999, QColor(210, 36, 36, 200), "30°–35°"),
+                QgsColorRampShader.ColorRampItem(44.999, QColor(235, 28, 28, 220), "35°–45°"),
+                QgsColorRampShader.ColorRampItem(49.999, QColor(255, 48, 48, 235), "45°–50°"),
+                QgsColorRampShader.ColorRampItem(90.0, QColor(255, 80, 80, 245), ">= 50°"),
             ]
         elif not bw:
             items = [
@@ -1828,6 +2000,8 @@ def _build_slope_shading_style(
             renderer.setOpacity(0.52)
         elif color_mode == ColorMode.NIGHT_RED:
             renderer.setOpacity(0.46)
+        elif color_mode == ColorMode.RED_DARK:
+            renderer.setOpacity(0.62)
         else:
             renderer.setOpacity(0.42 if not bw else 0.35)
         layer.setRenderer(renderer)
@@ -1859,7 +2033,14 @@ def _build_viewshed_style(
 
     bw = _is_bw(color_mode)
     band_count = layer.bandCount() if hasattr(layer, "bandCount") else 4
-    eff_opacity = 0.58 if color_mode == ColorMode.NIGHT_RED else (0.55 if bw else 0.52)
+    if color_mode == ColorMode.NIGHT_RED:
+        eff_opacity = 0.58
+    elif color_mode == ColorMode.RED_DARK:
+        eff_opacity = 0.62
+    elif bw:
+        eff_opacity = 0.55
+    else:
+        eff_opacity = 0.52
 
     if band_count >= 3:
         renderer = QgsMultiBandColorRenderer(layer.dataProvider(), 1, 2, 3)
@@ -1875,6 +2056,11 @@ def _build_viewshed_style(
             items = [
                 QgsColorRampShader.ColorRampItem(0.5, QColor(0, 0, 0, 0), "Shadowed"),
                 QgsColorRampShader.ColorRampItem(255.0, QColor(11, 130, 140, 180), "Visible"),
+            ]
+        elif color_mode == ColorMode.RED_DARK:
+            items = [
+                QgsColorRampShader.ColorRampItem(0.5, QColor(0, 0, 0, 0), "Shadowed"),
+                QgsColorRampShader.ColorRampItem(255.0, QColor(255, 72, 84, 170), "Visible"),
             ]
         elif not bw:
             items = [
@@ -1999,7 +2185,7 @@ def _build_fema_flood_style(
             5.6 + fd,
             _pal(color_mode, "fema_label"),
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.6,
         )
     )
@@ -2058,7 +2244,7 @@ def _build_water_polygons_style(
             6.5 + fd,
             _pal(color_mode, "water_label"),
             italic=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.6,
         )
     )
@@ -2090,6 +2276,8 @@ def _build_contours_style(
     halo_color = _pal(color_mode, "halo")
     if color_mode == ColorMode.NIGHT_RED:
         idx_w, minor_w = 0.34 * wf, 0.16 * wf
+    elif color_mode == ColorMode.RED_DARK:
+        idx_w, minor_w = 0.36 * wf, 0.18 * wf
     elif color_mode == ColorMode.ALPINE:
         idx_w, minor_w = 0.33 * wf, 0.15 * wf
     elif color_mode == ColorMode.COLOR:
@@ -2157,7 +2345,7 @@ def _build_enc_depth_contours_style(
     pal.isExpression = True
     pal.priority = 4
     _configure_curved_line_pal(pal, on_line=True, repeat_mm=60.0 * rep_mult, min_feature_mm=10.0 * min_mult)
-    pal.setFormat(_make_text_format(5.5 + fd, c_hex, italic=True, halo_hex="#FFFFFF", halo_mm=0.55))
+    pal.setFormat(_make_text_format(5.5 + fd, c_hex, italic=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.55))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -2598,7 +2786,7 @@ def _build_transport_style(
                 1.20 * wf,
                 casing_pass=9,
                 fill_pass=21,
-                centerline_hex="#FFFFFF",
+                centerline_hex="#FF9A9A" if color_mode == ColorMode.RED_DARK else "#FFFFFF",
                 centerline_mm=0.20 * wf,
                 centerline_dash=[1.8, 1.2],
                 centerline_pass=27,
@@ -2629,7 +2817,7 @@ def _build_transport_style(
                 root,
                 "Pipelines",
                 "\"man_made\" = 'pipeline'",
-                _pipeline_symbol(_pal(color_mode, "pipeline"), render_pass=2, wf=wf),
+                _pipeline_symbol(_pal(color_mode, "pipeline"), render_pass=2, wf=wf, bg_hex=_pal(color_mode, "halo")),
             )
     else:
         _add_rule(
@@ -2785,7 +2973,7 @@ def _build_transport_style(
             5.8 + fd,
             _pal(color_mode, "ink_dark"),
             bold=True,
-            badge_fill_hex="#FFFFFF",
+            badge_fill_hex=_pal(color_mode, "halo"),
             badge_stroke_hex=_pal(color_mode, "shield_stroke"),
         )
     )
@@ -2873,7 +3061,7 @@ def _build_points_style(
         {
             "name": "triangle",
             "color": _pal(color_mode, "ink_dark"),
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.28",
             "outline_width_unit": "MM",
             "size": f"{2.3 * wf:.3f}",
@@ -2894,7 +3082,7 @@ def _build_points_style(
     exit_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "square",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "exit_stroke"),
             "outline_width": "0.42",
             "outline_width_unit": "MM",
@@ -2914,7 +3102,7 @@ def _build_points_style(
     aero_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "circle",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "ink_dark"),
             "outline_width": "0.35",
             "outline_width_unit": "MM",
@@ -2998,7 +3186,7 @@ def _build_points_style(
         {
             "name": "diamond",
             "color": _pal(color_mode, "viewpoint"),
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.22",
             "outline_width_unit": "MM",
             "size": f"{1.5 * wf:.3f}",
@@ -3011,7 +3199,7 @@ def _build_points_style(
         {
             "name": "square",
             "color": ink,
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.25",
             "outline_width_unit": "MM",
             "size": f"{1.6 * wf:.3f}",
@@ -3025,7 +3213,7 @@ def _build_points_style(
         {
             "name": "diamond",
             "color": _pal(color_mode, "river"),
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.26",
             "outline_width_unit": "MM",
             "size": f"{1.75 * wf:.3f}",
@@ -3037,7 +3225,7 @@ def _build_points_style(
     spring_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "circle",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "stream"),
             "outline_width": "0.34",
             "outline_width_unit": "MM",
@@ -3050,7 +3238,7 @@ def _build_points_style(
     ford_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "square",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "river"),
             "outline_width": "0.32",
             "outline_width_unit": "MM",
@@ -3065,7 +3253,7 @@ def _build_points_style(
         {
             "name": "semi_circle",
             "color": _pal(color_mode, "cliff"),
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.22",
             "outline_width_unit": "MM",
             "size": f"{1.65 * wf:.3f}",
@@ -3077,7 +3265,7 @@ def _build_points_style(
     trig_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "triangle",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "ink_dark"),
             "outline_width": "0.34",
             "outline_width_unit": "MM",
@@ -3090,7 +3278,7 @@ def _build_points_style(
     ruins_sym = QgsMarkerSymbol.createSimple(
         {
             "name": "square",
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": _pal(color_mode, "ink_soft"),
             "outline_width": "0.30",
             "outline_width_unit": "MM",
@@ -3105,7 +3293,7 @@ def _build_points_style(
             {
                 "name": "circle",
                 "color": _pal(color_mode, "cliff"),
-                "outline_color": "#FFFFFF",
+                "outline_color": halo_hex,
                 "outline_width": "0.18",
                 "outline_width_unit": "MM",
                 "size": f"{1.10 * wf:.3f}",
@@ -3215,7 +3403,7 @@ def _build_points_style(
             6.0 + fd,
             _pal(color_mode, "exit_text"),
             bold=True,
-            badge_fill_hex="#FFFFFF",
+            badge_fill_hex=halo_hex,
             badge_stroke_hex=_pal(color_mode, "exit_stroke"),
         )
     )
@@ -3322,7 +3510,7 @@ def _build_us_towers_style(
     pal.isExpression = True
     pal.priority = 7
     _configure_point_pal(pal, over_point=False, dist_mm=1.7)
-    pal.setFormat(_make_text_format(5.8 + fd, _pal(color_mode, "accent_blue_dark"), bold=True, halo_hex="#FFFFFF", halo_mm=0.65))
+    pal.setFormat(_make_text_format(5.8 + fd, _pal(color_mode, "accent_blue_dark"), bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.65))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -3358,7 +3546,7 @@ def _build_enc_navaids_style(
     pal.isExpression = False
     pal.priority = 6
     _configure_point_pal(pal, over_point=False, dist_mm=1.5)
-    pal.setFormat(_make_text_format(5.8 + fd, c_hex, bold=True, halo_hex="#FFFFFF", halo_mm=0.6))
+    pal.setFormat(_make_text_format(5.8 + fd, c_hex, bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.6))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -3367,7 +3555,7 @@ def _build_mgrs_grid_1km_style(layer: Any, color_mode: ColorMode) -> None:
     from qgis.core import QgsSingleSymbolRenderer
     from qgis.PyQt.QtGui import QPainter
 
-    w = 0.20 if color_mode in (ColorMode.BW, ColorMode.NIGHT_RED) else 0.18
+    w = 0.20 if color_mode in (ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.RED_DARK) else 0.18
     sym = _line_symbol(_pal(color_mode, "grid_1km"), w, cap_round=False)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
     layer.setBlendMode(QPainter.CompositionMode_SourceOver)
@@ -3379,7 +3567,7 @@ def _build_mgrs_grid_100km_style(layer: Any, color_mode: ColorMode) -> None:
     from qgis.core import QgsSingleSymbolRenderer
     from qgis.PyQt.QtGui import QPainter
 
-    w = 0.50 if _is_bw(color_mode) else (0.48 if color_mode == ColorMode.NIGHT_RED else 0.45)
+    w = 0.50 if _is_bw(color_mode) else (0.48 if color_mode in (ColorMode.NIGHT_RED, ColorMode.RED_DARK) else 0.45)
     sym = _line_symbol(_pal(color_mode, "grid_100km"), w, cap_round=False)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
     layer.setBlendMode(QPainter.CompositionMode_SourceOver)
@@ -3453,7 +3641,7 @@ def _build_overlay_style(layer: Any, role: str, color_mode: ColorMode) -> None:
             {
                 "name": "diamond",
                 "color": accent if not bw else "#FFFFFF",
-                "outline_color": "#FFFFFF" if not bw else "#000000",
+                "outline_color": _pal(color_mode, "halo") if not bw else "#000000",
                 "outline_width": "0.35" if not bw else "0.50",
                 "outline_width_unit": "MM",
                 "size": "2.8",
@@ -3470,7 +3658,7 @@ def _build_overlay_style(layer: Any, role: str, color_mode: ColorMode) -> None:
         pal.priority = 9
         if role == "overlay_points":
             _configure_point_pal(pal, over_point=False, dist_mm=1.8)
-        pal.setFormat(_make_text_format(6.8, accent, bold=True, halo_hex="#FFFFFF", halo_mm=0.75))
+        pal.setFormat(_make_text_format(6.8, accent, bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.75))
         layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
         layer.setLabelsEnabled(True)
     else:
@@ -3731,7 +3919,7 @@ def _build_au_hydro_polys_style(
             6.2 + fd,
             _pal(color_mode, "water_label"),
             italic=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.6,
         )
     )
@@ -3862,7 +4050,7 @@ def _build_au_hydro_points_style(
             5.8 + fd,
             _pal(color_mode, "au_bore_label"),
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.65,
         )
     )
@@ -3903,7 +4091,7 @@ def _build_au_power_lines_style(
     pal.isExpression = True
     pal.priority = 4
     _configure_curved_line_pal(pal, on_line=False, repeat_mm=80.0 * rep_mult, min_feature_mm=16.0 * min_mult)
-    pal.setFormat(_make_text_format(5.5 + fd, c_hex, bold=True, halo_hex="#FFFFFF", halo_mm=0.55))
+    pal.setFormat(_make_text_format(5.5 + fd, c_hex, bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.55))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -3930,7 +4118,7 @@ def _build_au_substations_style(
     sym = QgsMarkerSymbol.createSimple(
         {
             "name": "square",
-            "color": "#FFFFFF",
+            "color": _pal(color_mode, "halo"),
             "outline_color": c_hex,
             "outline_width": f"{0.38 * wf:.3f}",
             "outline_width_unit": "MM",
@@ -3957,7 +4145,7 @@ def _build_au_substations_style(
     pal.isExpression = True
     pal.priority = 6
     _configure_point_pal(pal, over_point=False, dist_mm=1.5)
-    pal.setFormat(_make_text_format(5.6 + fd, c_hex, bold=True, halo_hex="#FFFFFF", halo_mm=0.6))
+    pal.setFormat(_make_text_format(5.6 + fd, c_hex, bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.6))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -3977,7 +4165,9 @@ def _build_au_pipelines_style(
     rep_mult, min_mult = _density_params(carto.label_density)
     c_hex = _pal(color_mode, "pipeline")
 
-    layer.setRenderer(QgsSingleSymbolRenderer(_pipeline_symbol(c_hex, render_pass=2, wf=wf * 1.05)))
+    layer.setRenderer(
+        QgsSingleSymbolRenderer(_pipeline_symbol(c_hex, render_pass=2, wf=wf * 1.05, bg_hex=_pal(color_mode, "halo")))
+    )
 
     if carto.label_density == DensityLevel.LOW:
         layer.setLabelsEnabled(False)
@@ -3995,7 +4185,7 @@ def _build_au_pipelines_style(
     pal.isExpression = True
     pal.priority = 4
     _configure_curved_line_pal(pal, on_line=False, repeat_mm=85.0 * rep_mult, min_feature_mm=16.0 * min_mult)
-    pal.setFormat(_make_text_format(5.5 + fd, c_hex, bold=True, halo_hex="#FFFFFF", halo_mm=0.55))
+    pal.setFormat(_make_text_format(5.5 + fd, c_hex, bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.55))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -4017,7 +4207,7 @@ def _build_au_runways_style(
         1.10 * wf,
         casing_pass=9,
         fill_pass=21,
-        centerline_hex="#FFFFFF",
+        centerline_hex="#FF9A9A" if color_mode == ColorMode.RED_DARK else "#FFFFFF",
         centerline_mm=0.18 * wf,
         centerline_dash=[1.6, 1.1],
         centerline_pass=27,
@@ -4049,7 +4239,7 @@ def _build_au_airfields_style(
     pal.isExpression = False
     pal.priority = 8
     _configure_point_pal(pal, over_point=False, dist_mm=1.8)
-    pal.setFormat(_make_text_format(6.2 + fd, _pal(color_mode, "accent_blue_dark"), bold=True, halo_hex="#FFFFFF", halo_mm=0.7))
+    pal.setFormat(_make_text_format(6.2 + fd, _pal(color_mode, "accent_blue_dark"), bold=True, halo_hex=_pal(color_mode, "halo"), halo_mm=0.7))
     layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
     layer.setLabelsEnabled(True)
 
@@ -4166,7 +4356,15 @@ def _build_au_state_trails_style(
             root,
             "4WD Tracks",
             fourwd_filter,
-            _line_symbol(_pal(color_mode, "state_4wd"), 0.42 * wf, dash_vector=[2.4, 1.0], cap_round=False, render_pass=10),
+            _halo_dashed_line_symbol(
+                _pal(color_mode, "state_4wd"),
+                0.50 * wf,
+                [2.4, 1.0],
+                halo_hex=halo_c,
+                halo_width_mm=0.80 * wf,
+                halo_alpha=200,
+                render_pass=12,
+            ),
         )
         _add_rule(
             root,
@@ -4193,7 +4391,15 @@ def _build_au_state_trails_style(
             root,
             "4WD Tracks",
             fourwd_filter,
-            _line_symbol("#1A1A1A", 0.40 * wf, dash_vector=[2.4, 1.0], cap_round=False, render_pass=10),
+            _halo_dashed_line_symbol(
+                "#1A1A1A",
+                0.48 * wf,
+                [2.4, 1.0],
+                halo_hex="#FFFFFF",
+                halo_width_mm=0.80 * wf,
+                halo_alpha=235,
+                render_pass=12,
+            ),
         )
         _add_rule(
             root,
@@ -4232,7 +4438,7 @@ def _build_au_state_trails_style(
             5.9 + fd,
             _pal(color_mode, "state_fire_label"),
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=halo_c,
             halo_mm=0.68,
         )
     )
@@ -4315,7 +4521,7 @@ def _build_au_state_pois_style(
             {
                 "name": "diamond",
                 "color": lookout_c,
-                "outline_color": "#FFFFFF",
+                "outline_color": _pal(color_mode, "halo"),
                 "outline_width": f"{0.32 * wf:.3f}",
                 "outline_width_unit": "MM",
                 "size": f"{2.3 * wf:.3f}",
@@ -4331,7 +4537,7 @@ def _build_au_state_pois_style(
             {
                 "name": "circle",
                 "color": camp_c,
-                "outline_color": "#FFFFFF",
+                "outline_color": _pal(color_mode, "halo"),
                 "outline_width": f"{0.30 * wf:.3f}",
                 "outline_width_unit": "MM",
                 "size": f"{2.0 * wf:.3f}",
@@ -4342,6 +4548,7 @@ def _build_au_state_pois_style(
     layer.setRenderer(QgsRuleBasedRenderer(root))
 
     label_root = QgsRuleBasedLabeling.Rule(None)
+    halo_c = _pal(color_mode, "halo")
 
     if units == Units.IMPERIAL:
         elev_fmt = "to_int(round(to_real(\"elev_m\") * 3.28084)) || ' ft'"
@@ -4362,7 +4569,7 @@ def _build_au_state_pois_style(
     trig_pal.isExpression = True
     trig_pal.priority = 8
     _configure_point_pal(trig_pal, over_point=False, dist_mm=1.8)
-    trig_pal.setFormat(_make_text_format(5.9 + fd, ink, bold=True, halo_hex="#FFFFFF", halo_mm=0.7))
+    trig_pal.setFormat(_make_text_format(5.9 + fd, ink, bold=True, halo_hex=halo_c, halo_mm=0.7))
     trig_rule = QgsRuleBasedLabeling.Rule(trig_pal)
     trig_rule.setDescription("Trig Station Labels")
     trig_rule.setFilterExpression("lower(coalesce(\"poi_type\", '')) = 'trig'")
@@ -4378,7 +4585,7 @@ def _build_au_state_pois_style(
             6.0 + fd,
             _pal(color_mode, "poi_hc_label"),
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=halo_c,
             halo_mm=0.72,
         )
     )
@@ -4401,7 +4608,7 @@ def _build_au_state_pois_style(
                 5.5 + fd,
                 lookout_c if not _is_bw(color_mode) else "#1A1A1A",
                 italic=True,
-                halo_hex="#FFFFFF",
+                halo_hex=halo_c,
                 halo_mm=0.6,
             )
         )
@@ -4422,6 +4629,8 @@ def _waypoint_badge_symbol(
     fill_hex: str,
     border_hex: str,
     size_mm: float,
+    *,
+    halo_hex: str = "#FFFFFF",
 ) -> Any:
     """Build a high-contrast double-ring tactical waypoint marker."""
     from qgis.core import QgsMarkerSymbol, QgsSimpleMarkerSymbolLayer
@@ -4432,7 +4641,7 @@ def _waypoint_badge_symbol(
     outer = QgsSimpleMarkerSymbolLayer.create(
         {
             "name": shape,
-            "color": "#FFFFFF",
+            "color": halo_hex,
             "outline_color": border_hex,
             "outline_width": "0.32",
             "outline_width_unit": "MM",
@@ -4444,7 +4653,7 @@ def _waypoint_badge_symbol(
         {
             "name": shape,
             "color": fill_hex,
-            "outline_color": "#FFFFFF",
+            "outline_color": halo_hex,
             "outline_width": "0.24",
             "outline_width_unit": "MM",
             "size": f"{size_mm:.3f}",
@@ -4462,7 +4671,7 @@ def _build_waypoint_route_style(
     *,
     scale: int = 25000,
 ) -> None:
-    """Style tactical waypoint connecting route legs across all 4 cartographic themes."""
+    """Style tactical waypoint connecting route legs across all cartographic themes."""
     from qgis.core import QgsSingleSymbolRenderer
 
     wf = scale_width_factor(scale)
@@ -4470,7 +4679,7 @@ def _build_waypoint_route_style(
         _pal(color_mode, "wp_route"),
         0.55 * wf,
         [3.2, 1.4],
-        halo_hex="#FFFFFF",
+        halo_hex=_pal(color_mode, "halo"),
         halo_width_mm=1.0 * wf,
         halo_alpha=220,
         render_pass=30,
@@ -4494,36 +4703,37 @@ def _build_waypoint_points_style(
     sz = 2.6 * wf
 
     root = QgsRuleBasedRenderer.Rule(None)
+    halo_c = _pal(color_mode, "halo")
     if not bw:
         _add_rule(
             root,
             "Camp Waypoint",
             "lower(coalesce(\"category\", '')) = 'camp'",
-            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_camp"), _pal(color_mode, "wp_camp_border"), sz),
+            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_camp"), _pal(color_mode, "wp_camp_border"), sz, halo_hex=halo_c),
         )
         _add_rule(
             root,
             "Water Waypoint",
             "lower(coalesce(\"category\", '')) = 'water'",
-            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_water"), _pal(color_mode, "wp_water_border"), sz),
+            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_water"), _pal(color_mode, "wp_water_border"), sz, halo_hex=halo_c),
         )
         _add_rule(
             root,
             "Hazard Waypoint",
             "lower(coalesce(\"category\", '')) = 'hazard'",
-            _waypoint_badge_symbol("diamond", _pal(color_mode, "wp_hazard"), _pal(color_mode, "wp_hazard_border"), sz + 0.3),
+            _waypoint_badge_symbol("diamond", _pal(color_mode, "wp_hazard"), _pal(color_mode, "wp_hazard_border"), sz + 0.3, halo_hex=halo_c),
         )
         _add_rule(
             root,
             "LZ Waypoint",
             "lower(coalesce(\"category\", '')) = 'lz'",
-            _waypoint_badge_symbol("pentagon", _pal(color_mode, "wp_lz"), _pal(color_mode, "wp_lz_border"), sz + 0.2),
+            _waypoint_badge_symbol("pentagon", _pal(color_mode, "wp_lz"), _pal(color_mode, "wp_lz_border"), sz + 0.2, halo_hex=halo_c),
         )
         _add_rule(
             root,
             "Standard Waypoint",
             "lower(coalesce(\"category\", '')) NOT IN ('camp','water','hazard','lz')",
-            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_std"), _pal(color_mode, "wp_std_border"), sz),
+            _waypoint_badge_symbol("circle", _pal(color_mode, "wp_std"), _pal(color_mode, "wp_std_border"), sz, halo_hex=halo_c),
         )
     else:
         _add_rule(
@@ -4579,7 +4789,7 @@ def _build_waypoint_points_style(
             6.5 + fd,
             _pal(color_mode, "wp_label"),
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=halo_c,
             halo_mm=0.85,
             halo_opacity=0.98,
         )
@@ -4602,7 +4812,7 @@ def _build_viewshed_rings_style(
         _pal(color_mode, "viewshed_ring"),
         0.38 * wf,
         [2.6, 1.4],
-        halo_hex="#FFFFFF",
+        halo_hex=_pal(color_mode, "halo"),
         halo_width_mm=0.72 * wf,
         halo_alpha=185,
         render_pass=28,
@@ -4663,7 +4873,7 @@ def _build_viewshed_observers_style(
             6.3 + fd,
             outline_c,
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.85,
             halo_opacity=0.98,
         )
@@ -4884,7 +5094,7 @@ def _build_tactical_sectors_style(
             6.3 + fd,
             sec_c,
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.80,
             halo_opacity=0.96,
         )
@@ -4910,7 +5120,7 @@ def _build_tactical_rings_style(
         ring_c,
         0.42 * wf,
         [2.4, 1.1],
-        halo_hex="#FFFFFF",
+        halo_hex=_pal(color_mode, "halo"),
         halo_width_mm=0.78 * wf,
         halo_alpha=200,
         render_pass=29,
@@ -4936,7 +5146,7 @@ def _build_tactical_rings_style(
             5.8 + fd,
             ring_c,
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.75,
             halo_opacity=0.96,
         )
@@ -4969,7 +5179,7 @@ def _build_tactical_lines_style(
             rf_c,
             0.50 * wf,
             [3.4, 1.0, 0.8, 1.0],
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_width_mm=0.95 * wf,
             halo_alpha=215,
             render_pass=31,
@@ -4983,7 +5193,7 @@ def _build_tactical_lines_style(
             line_c,
             0.55 * wf,
             [4.2, 1.3],
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_width_mm=1.0 * wf,
             halo_alpha=220,
             render_pass=31,
@@ -5012,7 +5222,7 @@ def _build_tactical_lines_style(
             6.1 + fd,
             lbl_c,
             bold=True,
-            halo_hex="#FFFFFF",
+            halo_hex=_pal(color_mode, "halo"),
             halo_mm=0.82,
             halo_opacity=0.98,
         )
@@ -5953,9 +6163,10 @@ def export_qml_styles(styles_root: Path | None = None) -> list[Path]:
                     text = text[: first_nl + 1] + marker + text[first_nl + 1 :]
                 else:
                     text = marker + text
-                path.write_text(text, encoding="utf-8")
+            text = _normalize_bundled_icon_paths(text)
+            path.write_text(text, encoding="utf-8")
 
-        for mode in (ColorMode.COLOR, ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.ALPINE):
+        for mode in (ColorMode.COLOR, ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.RED_DARK, ColorMode.ALPINE):
             mode_dir = root / mode.value
             mode_dir.mkdir(parents=True, exist_ok=True)
 

@@ -2621,12 +2621,16 @@ details[open] > .gf-section-summary .gf-chevron-icon {
   display: none;
 }
 
-/* ---------- 4 Cartographic Theme Picker with 3-Strip Palette Swatches ---------- */
+/* ---------- 5 Cartographic Theme Picker with 3-Strip Palette Swatches ---------- */
 
 .gf-theme-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
+}
+
+.gf-theme-grid > .gf-theme-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .gf-theme-btn {
@@ -3114,6 +3118,12 @@ details[open] > .gf-section-summary .gf-chevron-icon {
 
 .gf-progress-fill.failed {
   background: var(--accent-red);
+}
+
+.gf-job-wait-hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
 }
 
 .gf-job-metrics {

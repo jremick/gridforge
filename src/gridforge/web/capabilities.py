@@ -161,8 +161,12 @@ _COLOR_MODE_SPECS: dict[ColorMode, tuple[str, str]] = {
         "High-contrast monochrome vector-pattern cartography engineered for crisp 300–600 DPI office laser printing.",
     ),
     ColorMode.NIGHT_RED: (
-        "Night-Red NVG",
-        "Low-luminance red-light-compatible tactical palette preserving dark adaptation under red headlamp or NVG use.",
+        "Red-Light Safe (print)",
+        "Blue/slate low-red ink on white paper so every line stays dark and legible under a red headlamp. The sheet is not red and not a dark-screen theme.",
+    ),
+    ColorMode.RED_DARK: (
+        "Night-Red",
+        "Dark background with red-dominant ink for night use under red light. Red lines stay visible against the dark ground.",
     ),
     ColorMode.ALPINE: (
         "Alpine / Winter",

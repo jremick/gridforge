@@ -184,7 +184,7 @@ def test_all_qml_styles_roundtrip(tmp_path: Path) -> None:
             "viewshed_observers": "Point",
         }}
 
-        for mode in (ColorMode.COLOR, ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.ALPINE):
+        for mode in (ColorMode.COLOR, ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.RED_DARK, ColorMode.ALPINE):
             assert get_qml_path("hillshade", mode).is_file()
             rl = QgsRasterLayer(str(tif), "hs")
             assert apply_layer_style(rl, "hillshade", mode, prefer_qml=True) is True
@@ -1480,7 +1480,11 @@ def test_v14_themes_public_lands_tactical_and_cli(
     )
     assert tg_gpkg is not None and tg_gpkg.is_file()
 
-    for test_mode, expected_badge in ((ColorMode.NIGHT_RED, "NIGHT-RED"), (ColorMode.ALPINE, "ALPINE")):
+    for test_mode, expected_badge in (
+        (ColorMode.NIGHT_RED, "RED-LIGHT"),
+        (ColorMode.RED_DARK, "NIGHT-RED"),
+        (ColorMode.ALPINE, "ALPINE"),
+    ):
         spec_m = SheetSpec(
             center_lat=51.178,
             center_lon=-115.571,

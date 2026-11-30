@@ -435,6 +435,20 @@ nv 0 0 0 0
 VIEWSHED_RGBA_COLOR: Final[tuple[int, int, int, int]] = (0, 212, 146, 130)
 VIEWSHED_RGBA_BW: Final[tuple[int, int, int, int]] = (80, 80, 80, 95)
 VIEWSHED_RGBA_NIGHT_RED: Final[tuple[int, int, int, int]] = (0, 168, 196, 120)
+VIEWSHED_RGBA_RED_DARK: Final[tuple[int, int, int, int]] = (255, 72, 84, 140)
+
+# Red-on-dark slope bands. Steeper ground is a brighter red so it stays visible on a dark sheet.
+SLOPE_COLOR_TABLE_RED_DARK: Final[str] = """\
+nv 0 0 0 0
+0.0 0 0 0 0
+29.999 0 0 0 0
+30.0 180 40 40 140
+34.999 180 40 40 140
+35.0 220 32 32 175
+44.999 220 32 32 175
+45.0 255 48 48 205
+90.0 255 48 48 205
+"""
 SPEED_OF_LIGHT_M_S: Final[float] = 299_792_458.0
 EARTH_RADIUS_M: Final[float] = 6_371_000.0
 
@@ -780,6 +794,8 @@ def build_viewshed_products(
             r_val, g_val, b_val, a_val = VIEWSHED_RGBA_BW
         elif color_mode == ColorMode.NIGHT_RED:
             r_val, g_val, b_val, a_val = VIEWSHED_RGBA_NIGHT_RED
+        elif color_mode == ColorMode.RED_DARK:
+            r_val, g_val, b_val, a_val = VIEWSHED_RGBA_RED_DARK
         else:
             r_val, g_val, b_val, a_val = VIEWSHED_RGBA_COLOR
         visible_bool = combined_mask > 0
@@ -1275,6 +1291,8 @@ def build_slope_shading(
         table_text = SLOPE_COLOR_TABLE_BW
     elif color_mode == ColorMode.NIGHT_RED:
         table_text = SLOPE_COLOR_TABLE_NIGHT_RED
+    elif color_mode == ColorMode.RED_DARK:
+        table_text = SLOPE_COLOR_TABLE_RED_DARK
     else:
         table_text = SLOPE_COLOR_TABLE_COLOR
     try:
