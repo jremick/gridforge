@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import shutil
 import subprocess
+import sys
 import textwrap
 import xml.etree.ElementTree as ET
 from concurrent.futures import Future
@@ -27,6 +28,7 @@ from gridforge.render.layout import (
     _RED_DARK_FOLD_MARK,
     _XOBJECT_DEPTH_CAP,
     _strip_orphan_closepaths,
+    _strip_stream_orphan_closepaths,
 )
 from gridforge.render.styles import _THEME_PALETTE
 from gridforge.web.auth import TURNSTILE_REQUIRED_DETAIL
@@ -331,12 +333,9 @@ def test_form_xobject_deeper_than_the_cap_is_left_alone(tmp_path: Path) -> None:
     with path.open("wb") as handle:
         writer.write(handle)
 
+    original = path.read_bytes()
     _strip_orphan_closepaths(path)
-    reader = PdfReader(str(path))
-    ops = _walk_form_ops(reader.pages[0]["/Resources"]["/XObject"]["/Fm0"].get_object(), reader)
-    assert len(ops) == count
-    assert all(b"h" not in item for item in ops[:_XOBJECT_DEPTH_CAP])
-    assert all(b"h" in item for item in ops[_XOBJECT_DEPTH_CAP:])
+    assert path.read_bytes() == original
 
 
 def _relative_luminance(rgb: tuple[int, int, int]) -> float:
@@ -361,8 +360,58 @@ def test_red_dark_collar_rule_and_fold_mark_clear_3_to_1() -> None:
     assert _contrast_ratio(_RED_DARK_FOLD_MARK, "#14080B") >= 3
 
 
+def test_declared_length_over_budget_is_not_decoded() -> None:
+    writer = PdfWriter()
+    stream = DecodedStreamObject()
+    stream.set_data(b"h\nf\n")
+    stream[NameObject("/Length")] = NumberObject(10**9)
+    calls = {"n": 0}
+    original = stream.get_data
+
+    def counting_get_data() -> bytes:
+        calls["n"] += 1
+        return original()
+
+    stream.get_data = counting_get_data  # type: ignore[method-assign]
+    rewritten, changed = _strip_stream_orphan_closepaths(stream, writer, [100])
+    assert rewritten is None
+    assert changed is False
+    assert calls["n"] == 0
+
+
+def test_form_rewrite_drops_decode_parms(tmp_path: Path) -> None:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=200, height=200)
+    form = _form_stream(b"q\nh\nf\nQ\n0 0 m\n10 0 l\nh\nS\n", compress=True)
+    form[NameObject("/DecodeParms")] = DictionaryObject({NameObject("/Predictor"): NumberObject(1)})
+    form_ref = writer._add_object(form)
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/XObject"): DictionaryObject({NameObject("/Fm0"): form_ref})}
+    )
+    page_stream = DecodedStreamObject()
+    page_stream.set_data(b"/Fm0 Do\n")
+    page[NameObject("/Contents")] = writer._add_object(page_stream)
+    path = tmp_path / "decode-parms.pdf"
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+    _strip_orphan_closepaths(path)
+    reader = PdfReader(str(path))
+    xobj = reader.pages[0]["/Resources"]["/XObject"]["/Fm0"].get_object()
+    assert xobj.get("/DecodeParms") is None
+    form_ops = [op for _operands, op in ContentStream(xobj, reader).operations]
+    assert form_ops.count(b"h") == 1
+
+
 def test_red_dark_missing_icon_outline_uses_the_halo(tmp_path: Path) -> None:
-    pytest.importorskip("qgis")
+    probe = subprocess.run(
+        [sys.executable, "-c", "import qgis.core"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        pytest.skip("qgis is not importable")
     script = textwrap.dedent(
         f"""
         import os
@@ -384,7 +433,7 @@ def test_red_dark_missing_icon_outline_uses_the_halo(tmp_path: Path) -> None:
             qgs.exitQgis()
         """
     )
-    proc = subprocess.run(["python3", "-c", script], capture_output=True, text=True, check=False)
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 

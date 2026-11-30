@@ -1639,12 +1639,28 @@ def _pdf_ref_key(ref: Any) -> tuple[int, int] | None:
     return (int(idnum), int(getattr(indirect, "generation", 0) or 0))
 
 
+def _declared_stream_length(stream_obj: Any) -> int | None:
+    """Return the stream's declared ``/Length`` without decoding it."""
+    declared = stream_obj.get("/Length")
+    if declared is None:
+        return None
+    if hasattr(declared, "get_object"):
+        declared = declared.get_object()
+    try:
+        return int(declared)
+    except (TypeError, ValueError):
+        return None
+
+
 def _strip_stream_orphan_closepaths(
     stream_obj: Any,
     writer: PdfWriter,
     budget: list[int],
 ) -> tuple[ContentStream | None, bool]:
     """Return ``(rewritten_stream, changed)`` after dropping ``h`` ops with no current point."""
+    declared = _declared_stream_length(stream_obj)
+    if declared is not None and declared > budget[0]:
+        return None, False
     size = len(stream_obj.get_data())
     if size > budget[0]:
         return None, False
@@ -1678,12 +1694,49 @@ def _store_rewritten_form_stream(obj: StreamObject, rewritten: ContentStream) ->
     data = rewritten.get_data()
     if obj.get("/Filter") is not None:
         obj.set_data(data)
+        if "/DecodeParms" in obj:
+            del obj["/DecodeParms"]
         return
     obj.set_data(data)
+    if "/DecodeParms" in obj:
+        del obj["/DecodeParms"]
     if hasattr(obj, "flate_encode"):
         encoded = obj.flate_encode()
         obj._data = encoded._data
         obj[NameObject("/Filter")] = NameObject("/FlateDecode")
+
+
+def _form_nesting_exceeds_cap(resources: Any, seen: set[tuple[int, int]], depth: int) -> bool:
+    """Return whether a Form XObject chain is deeper than the cap.
+
+    ``depth`` is how many forms were already entered. The next form is refused
+    once it would pass the cap, without opening that form's own resources, so
+    the measurement itself cannot reach ``RecursionError``.
+    """
+    if resources is None:
+        return False
+    res_obj = resources.get_object() if hasattr(resources, "get_object") else resources
+    if not hasattr(res_obj, "get"):
+        return False
+    xobjs = res_obj.get("/XObject")
+    if xobjs is None:
+        return False
+    xobjs = xobjs.get_object() if hasattr(xobjs, "get_object") else xobjs
+    if not hasattr(xobjs, "values"):
+        return False
+    for ref in list(xobjs.values()):
+        key = _pdf_ref_key(ref)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        obj = ref.get_object() if hasattr(ref, "get_object") else ref
+        if not isinstance(obj, StreamObject) or obj.get("/Subtype") != NameObject("/Form"):
+            continue
+        if depth + 1 > _XOBJECT_DEPTH_CAP:
+            return True
+        if _form_nesting_exceeds_cap(obj.get("/Resources"), seen, depth + 1):
+            return True
+    return False
 
 
 def _strip_form_xobjects(
@@ -1735,6 +1788,10 @@ def _strip_orphan_closepaths(pdf_path: Path) -> None:
     try:
         with _dense_pypdf_parse_context():
             reader = PdfReader(str(pdf_path))
+            if any(
+                _form_nesting_exceeds_cap(page.get("/Resources"), set(), 0) for page in reader.pages
+            ):
+                return
             writer = PdfWriter(clone_from=reader)
             changed = False
             seen_xobjs: set[tuple[int, int]] = set()
