@@ -51,8 +51,7 @@ def _paper_bg_rgb(color_mode: ColorMode) -> tuple[int, int, int]:
     if color_mode == ColorMode.COLOR:
         return (250, 249, 245)
     if color_mode == ColorMode.NIGHT_RED:
-        # Matches the red-light-safe print sheet (near-white), not a dark screen.
-        return (250, 249, 247)
+        return (28, 12, 12)
     if color_mode == ColorMode.RED_DARK:
         return (20, 8, 11)
     if color_mode == ColorMode.ALPINE:
