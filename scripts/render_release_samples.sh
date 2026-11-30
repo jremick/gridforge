@@ -35,7 +35,7 @@ docker run --rm "${IMAGE}" bash -ceu '
     --title "YOSEMITE VALLEY — ALPINE CA" \
     --output /tmp/samples/sample-yosemite-alpine-24k-letter.pdf >&2
 
-  echo "[2/5] Canada Banff AB — 1:25,000 A4 Night-Red (Red-Headlamp Safe)..." >&2
+  echo "[2/5] Canada Banff AB — 1:25,000 A4 Red-Light Safe (night-red)..." >&2
   gridforge render \
     --center "51.178,-115.571" --scale 25000 --paper a4 --mode night-red \
     --dem-source ca-hrdem --ca-overlay ca-canvec-trails \

@@ -5,19 +5,36 @@ All notable changes to **GridForge** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.9.0] - 2026-11-30
+
+Cartography, PDF export hygiene, geocoding, progress UX, and hosted-API release addressing all seven findings from the 28 Nov live sheet review (`#11`–`#17`), adding the true dark **Night-Red (`red-dark`)** theme alongside **Red-Light Safe (`night-red`)**, regenerating all 215 native QGIS 3.40 `.qml` styles, and hardening Studio queue polling and MCP place disambiguation.
 
 ### Added
 
-- **Night-Red (`red-dark`)** is a dark-ground, red-dominant theme for night use under red light. The existing `night-red` id remains the red-headlamp-safe print palette (blue/slate ink on white) so current API and MCP callers render the same sheet. Studio, capabilities, and MCP labels now match each palette.
+- **True Dark Night-Red Cartography Theme (`red-dark`) & Dark Booklets (`#11`, `src/gridforge/render/{styles,layout}.py`, `src/gridforge/geo/{declination,supplements}.py`, `assets/styles/red-dark/`):**
+  - Added `ColorMode.RED_DARK` (`red-dark`) with a `#14080B` dark page & collar background, crimson-tinted `Screen`-blend hillshade, legible red-dominant vector/contour/grid/trail palettes, dark declination & MGRS Grid Reference SVGs, dark Map Key, and matching dark supplement pages (Calibration Sheet, Route Card, Elevation Profile, Atlas Index, and RF Link Card).
+  - Kept the existing `night-red` identifier as the **Red-Light Safe** print theme (low-red blue/slate ink on near-white paper, collar badge `RED-LIGHT`) so saved jobs, deep links, and API/MCP callers remain backward-compatible; regenerated all `215` native QGIS 3.40.6 `.qml` files with portable `/app/assets/icons/` paths.
+- **Map-Biased Geocoding & MCP Disambiguation (`#16`, `src/gridforge/web/app.py`, `src/gridforge/mcp/server.py`):**
+  - Added `near=lat,lon` regional viewbox biasing (clamped at the antimeridian), distance sorting, isolated `0.1°` regional cache keys, HTTP `400` validation on malformed `near`, single 2-word retry on zero-result 3+-word queries (cache-checked with proper upstream miss accounting), and HTTP `502` on upstream Nominatim outages instead of empty results.
+  - Added an importance-aware ambiguity guard to `select_geocode_result` so clearly dominant places resolve without `near` while genuinely competing distant matches refuse silent mis-selection and prompt for `near`.
 
-### Fixed
+### Improved & Fixed
 
-- Vicmap class-7 4WD tracks use a haloed dash and a colour separated from index contours in every theme.
-- Exported PDFs drop empty curved-label closepath operators that made poppler warn `No current point in closepath`.
-- Render progress reports the fetch that is still running at 19% after the first of DEM or OSM finishes, and stays strictly increasing. Studio announces job completion or failure, catches the elapsed counter up when the tab returns, and keeps polling if a session refresh fails.
-- Geocoding can bias toward the current map, retries a long miss with its first two words, returns 502 when the provider fails, and MCP no longer silently picks a far-away same-name place. UTM zones print as `UTM Zone 55 South`.
-- Hosted guest MCP and REST Turnstile 403s tell non-browser callers to send `Authorization: Bearer gf_...`. Guest short-share sends the Turnstile token. Turnstile stays required on anonymous render and viewshed routes.
+- **Vicmap Class-7 4WD Track Symbology (`#12`, `src/gridforge/render/styles.py`, `assets/styles/*/au_state_trails.qml`):**
+  - Upgraded Australian state 4WD tracks across all 5 themes to a 2-layer haloed dashed symbol (`pass="11"`/`"12"`, cleanly below Fire Trail `pass="13"`/`"14"`) with hue separation from index contours (`>= 35` RGB distance).
+- **Zero-Warning PDF Closepath Cleanup (`#13`, `src/gridforge/render/layout.py`, `tests/integration/verify_pdf.py`):**
+  - Stripped orphan `h` closepath operators emitted by QGIS 3.40 curved-label halos from both page content streams and nested Form XObjects while preserving real closed paths and Flate compression, raising pypdf 7.x's dense-stream parsing cap for multi-megabyte contour sheets, and adding an automated Poppler `pdftoppm` closepath warning check to `verify_pdf()`.
+- **Monotonic Fetch Progress & Race-Free Queue Polling (`#14`, `#15`, `src/gridforge/pipeline/runner.py`, `web/src/{main,jobProgress}.ts`, `web/src/components/{jobsDrawer,sidebar}.ts`):**
+  - Added monotonic `19%` `fetching_osm` / `fetching_dem` substage reporting when the first parallel fetch finishes cleanly (skipping on failure or when both already completed).
+  - Added terminal completion/failure/vanished-job notifications, immediate elapsed-timer catch-up on tab focus, long-fetch hints (>8 min overdue indicator), monotonic `jobsPollEpoch` + `AbortController` guards eliminating overlapping poll/submit/cancel/delete races, and HTTP `502` geocode error surfacing.
+- **Unambiguous UTM Zone Labels & Hosted Turnstile / PAT Guidance (`#16`, `#17`, `src/gridforge/geo/crs.py`, `src/gridforge/web/{app,auth}.py`, `web/src/components/{telemetry,projectsDrawer}.ts`, `web/mcp-app/`):**
+  - Formatted printed collars, supplements, Studio telemetry, and MCP App outputs as `UTM Zone 55 South` / `North` (instead of `55S`, which visually collides with MGRS GZD `55S`), and rendered human theme names in the Projects drawer.
+  - Clarified hosted Turnstile `403` messages and `llms.txt` / MCP / docs to direct non-browser callers to `Authorization: Bearer gf_...` PATs, wired `X-Turnstile-Token` with proper single-use widget resets on guest short-share endpoints, and rebuilt `src/gridforge/mcp/assets/mcp_app.html`.
+
+### Verification
+
+- **Automated & Live Multi-Region Suites (`631` offline pytest + `71` frontend tests + `26` live open-data E2E):**
+  - Verified `631` offline PyQGIS tests (`--network none`), `71` frontend & MCP App tests, `python3 scripts/release_preflight.py --tag v1.9.0`, and live multi-region open-data E2E renders across US, Canada, Australia (all 8 states/territories), and New Zealand with zero Poppler closepath warnings and `<= 0.02 mm` MGRS grid scale accuracy.
 
 ## [1.8.0] - 2026-11-28
 

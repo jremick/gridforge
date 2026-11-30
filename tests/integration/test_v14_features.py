@@ -320,7 +320,7 @@ class TestOfflineV14Features:
             expected_epsg=BLUE_MOUNTAINS_EPSG,
             expected_gzd=BLUE_MOUNTAINS_GZD,
             expected_title="V14 NIGHT-RED THEME",
-            extra_required_text=["NIGHT-RED"],
+            extra_required_text=["RED-LIGHT"],
             require_osm_attribution=True,
             require_copernicus_attribution=False,
         )
@@ -707,7 +707,7 @@ class TestLiveV14Features:
             expected_epsg=BANFF_EPSG,
             expected_gzd=BANFF_GZD,
             expected_title="BANFF",
-            extra_required_text=["NIGHT-RED"],
+            extra_required_text=["RED-LIGHT"],
             require_osm_attribution=True,
             require_copernicus_attribution=False,
         )
