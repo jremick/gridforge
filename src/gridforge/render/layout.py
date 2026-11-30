@@ -656,8 +656,8 @@ def _render_compact_map_key(
     key_border = "#C94848" if dark else "#333333"
     key_title = "#FFD2D2" if dark else "#111111"
     key_label = "#FFD2D2" if dark else "#111111"
-    key_rule = "#7A2A32" if dark else "#888888"
-    key_meta_rule = "#7A2A32" if dark else "#BBBBBB"
+    key_rule = _RED_DARK_COLLAR_RULE if dark else "#888888"
+    key_meta_rule = _RED_DARK_COLLAR_RULE if dark else "#BBBBBB"
     key_meta_primary = "#E8A0A0" if dark else "#333333"
     key_meta_secondary = "#C47878" if dark else "#555555"
     key_swatch_outline = "#FFD2D2" if dark else "#111111"
@@ -985,7 +985,7 @@ def _render_compact_map_key(
                 sw_w,
                 1.16,
                 fill_hex=sw_hex,
-                stroke_hex="#7A2A32" if dark else "#444444",
+                stroke_hex=_RED_DARK_COLLAR_RULE if dark else "#444444",
                 stroke_mm=0.08,
             )
         _add_label(print_layout, "Slope 30/35/45°+", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")

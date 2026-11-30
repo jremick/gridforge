@@ -365,6 +365,14 @@ def _contrast_ratio(left: str, right: str) -> float:
 def test_red_dark_collar_rule_and_fold_mark_clear_3_to_1() -> None:
     assert _contrast_ratio(_RED_DARK_COLLAR_RULE, "#14080B") >= 3
     assert _contrast_ratio(_RED_DARK_FOLD_MARK, "#14080B") >= 3
+    layout_src = Path("src/gridforge/render/layout.py").read_text(encoding="utf-8")
+    assert "#7A2A32" not in layout_src
+    for marker in (
+        "key_rule = _RED_DARK_COLLAR_RULE",
+        "key_meta_rule = _RED_DARK_COLLAR_RULE",
+        "stroke_hex=_RED_DARK_COLLAR_RULE if dark else \"#444444\"",
+    ):
+        assert marker in layout_src
 
 
 def test_declared_length_over_budget_is_not_decoded() -> None:
