@@ -514,6 +514,16 @@ export function formatSignedMils(mils: number): string {
   return `${sign}${Math.abs(rounded)} mils`;
 }
 
+export function formatUtmZoneLabel(zone: number | string, hemisphere: string): string {
+  const side =
+    hemisphere.toUpperCase() === "S"
+      ? "South"
+      : hemisphere.toUpperCase() === "N"
+        ? "North"
+        : hemisphere;
+  return `UTM Zone ${zone} ${side}`;
+}
+
 export function formatScale(scale: number): string {
   if (!Number.isFinite(scale) || scale <= 0) return "1:25,000";
   return `1:${Math.round(scale).toLocaleString("en-US")}`;
@@ -608,7 +618,7 @@ export function buildModelContextSummary(payload: GridForgeViewPayload): string 
         `# GridForge Location Briefing: ${loc.place_name || loc.center}`,
         `- Coordinates: ${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`,
         `- 10m MGRS: ${loc.mgrs_10m}`,
-        `- UTM Zone: ${loc.utm_zone}${loc.utm_hemisphere} (EPSG:${loc.utm_epsg}, GZD ${loc.gzd})`,
+        `- UTM Zone: ${formatUtmZoneLabel(loc.utm_zone, loc.utm_hemisphere)} (EPSG:${loc.utm_epsg}, GZD ${loc.gzd})`,
         `- Sheet Spec: ${formatScale(sh.scale)}, ${sh.paper.toUpperCase()} ${sh.orientation}, ${sh.color_mode}, ${sh.grid_cols}x${sh.grid_rows} (${sh.ground_width_km.toFixed(2)} x ${sh.ground_height_km.toFixed(2)} km per sheet)`,
         `- WMM2025 Declination (${d.decimal_year.toFixed(1)}): Mag ${formatSignedDeg(d.magnetic_declination_deg)}, Grid Conv ${formatSignedDeg(d.grid_convergence_deg, 2)}, G-M ${formatSignedDeg(d.gm_angle_deg)} (${formatSignedMils(d.gm_angle_mils)})`,
         payload.recommendations

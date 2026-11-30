@@ -21,6 +21,7 @@ import {
   formatScale,
   formatSignedDeg,
   formatSignedMils,
+  formatUtmZoneLabel,
   isTerminalJobStatus,
   mapPackGroupToFilter,
   RF_BAND_PRESETS,
@@ -740,7 +741,7 @@ function renderBriefingView(p: BriefingViewPayload): string {
       p.summary || `${formatScale(sh.scale)} · ${sh.paper.toUpperCase()} ${sh.orientation} · EPSG:${loc.utm_epsg}`,
       `
         <span class="gf-badge gf-badge-info mono">${escapeHtml(loc.mgrs_10m)}</span>
-        <span class="gf-badge gf-badge-neutral mono">UTM ${loc.utm_zone}${escapeHtml(loc.utm_hemisphere)}</span>
+        <span class="gf-badge gf-badge-neutral mono">${escapeHtml(formatUtmZoneLabel(loc.utm_zone, loc.utm_hemisphere))}</span>
       `
     )}
     ${renderToastBanner()}

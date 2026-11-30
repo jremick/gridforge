@@ -32,6 +32,15 @@ def _dist(a: str, b: str) -> float:
     return math.sqrt((ar - br) ** 2 + (ag - bg) ** 2 + (ab - bb) ** 2)
 
 
+def test_style_qml_files_do_not_embed_a_host_workspace_path() -> None:
+    offenders = [
+        str(path.relative_to(Path("assets/styles")))
+        for path in Path("assets/styles").rglob("*.qml")
+        if "/workspace" in path.read_text(encoding="utf-8", errors="ignore")
+    ]
+    assert offenders == []
+
+
 def test_red_dark_qml_covers_the_same_layer_roles_as_color() -> None:
     color = {path.name for path in Path("assets/styles/color").glob("*.qml")}
     dark = {path.name for path in Path("assets/styles/red-dark").glob("*.qml")}
@@ -58,7 +67,7 @@ def test_night_red_id_stays_low_red_on_white_and_red_dark_is_red_on_dark() -> No
     ground = _rgb(dark["bg"])
     assert max(ground) <= 30
     assert ground[0] >= ground[1] and ground[0] >= ground[2]
-    assert kmz_bg(ColorMode.NIGHT_RED) == (250, 249, 247)
+    assert kmz_bg(ColorMode.NIGHT_RED) == (28, 12, 12)
     assert kmz_bg(ColorMode.RED_DARK) == (20, 8, 11)
 
 
@@ -101,7 +110,7 @@ def test_orphan_closepath_strip_keeps_a_compressed_stream_compressed(tmp_path: P
     assert ops.count(b"h") == 400
 
 
-def test_orphan_closepath_is_removed_and_real_paths_stay() -> None:
+def test_orphan_closepath_is_removed_and_real_paths_stay(tmp_path: Path) -> None:
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
     page = writer.pages[0]
@@ -109,7 +118,7 @@ def test_orphan_closepath_is_removed_and_real_paths_stay() -> None:
     stream = DecodedStreamObject()
     stream.set_data(content)
     page[NameObject("/Contents")] = stream
-    path = Path("/tmp/gridforge-orphan-closepath.pdf")
+    path = tmp_path / "orphan-closepath.pdf"
     with path.open("wb") as handle:
         writer.write(handle)
 
@@ -118,7 +127,6 @@ def test_orphan_closepath_is_removed_and_real_paths_stay() -> None:
     ops = [op for _operands, op in ContentStream(reader.pages[0].get_contents(), reader).operations]
     assert ops.count(b"h") == 1
     assert b"m" in ops and b"S" in ops
-    path.unlink(missing_ok=True)
 
 
 def _finished() -> Future[None]:

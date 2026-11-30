@@ -562,16 +562,16 @@ export const COLOR_MODE_OPTIONS: readonly {
   {
     value: "color",
     label: "Color",
-    swatch: "#8F5B28",
-    palette: ["#FAF9F5", "#8F5B28", "#2B79B3"],
-    hint: "Daylight topographic print: tan ground, brown contours, blue water",
+    swatch: "#22C55E",
+    palette: ["#F4F0E2", "#4D9A57", "#B45309"],
+    hint: "Standard topographic color print palette",
   },
   {
     value: "bw",
     label: "B&W Print",
-    swatch: "#1A1A1A",
-    palette: ["#FFFFFF", "#1A1A1A", "#777777"],
-    hint: "High-contrast black ink on white for laser printing",
+    swatch: "#CBD5E1",
+    palette: ["#F8FAFC", "#94A3B8", "#1E293B"],
+    hint: "High-contrast laser monochrome",
   },
   {
     value: "night-red",
@@ -590,8 +590,8 @@ export const COLOR_MODE_OPTIONS: readonly {
   {
     value: "alpine",
     label: "Alpine",
-    swatch: "#1B5E8A",
-    palette: ["#F8FBFE", "#1B5E8A", "#CC7029"],
+    swatch: "#60A5FA",
+    palette: ["#F8FAFC", "#38BDF8", "#9333EA"],
     hint: "Winter/glacier contours and avalanche slope bands",
   },
 ];

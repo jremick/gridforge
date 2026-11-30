@@ -65,6 +65,7 @@ from gridforge.geo.waypoints import compute_route_metrics, write_waypoints_gpkg
 from gridforge.pipeline.normalize import normalize_osm_to_gpkg
 from gridforge.pipeline.terrain import build_terrain_products
 from gridforge.render.base import MapRenderer
+from gridforge.render.styles import red_dark_collar
 from gridforge.render.pyqgis_worker import PyQGISRenderer
 from gridforge.sources.base import ElevationSource, OverlaySource, VectorSource
 from gridforge.sources.dem_au_elvis import AUElvisDEMSource
@@ -571,15 +572,28 @@ def prepare_job_workspace(
 
     # 5. Compute WMM2025 declination at sheet center elevation & render collar SVGs
     declination = compute_declination(layout, elevation_m=terrain.center_elev_m)
+    collar = red_dark_collar(spec.color_mode)
+    collar_kw = (
+        {
+            "ink": collar["ink"],
+            "muted": collar["muted"],
+            "rule_stroke": collar["rule"],
+            "bg_fill": collar["bg"],
+        }
+        if collar is not None
+        else {}
+    )
     declination_svg = render_declination_svg(
         declination,
         resolved_dir / "declination.svg",
         bw=(spec.color_mode in (ColorMode.BW, ColorMode.NIGHT_RED)),
+        **collar_kw,
     )
     grid_ref_svg = render_grid_ref_box_svg(
         mgrs_meta,
         layout,
         resolved_dir / "grid_ref_box.svg",
+        **collar_kw,
     )
 
     # 6. Process optional tactical waypoints and graphics

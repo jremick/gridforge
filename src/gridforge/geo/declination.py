@@ -264,14 +264,19 @@ def render_declination_svg(
     info: DeclinationInfo,
     output_svg: Path,
     bw: bool = False,
+    *,
+    ink: str | None = None,
+    muted: str | None = None,
+    rule_stroke: str | None = None,
+    bg_fill: str | None = None,
 ) -> Path:
     """Render a crisp, self-contained TC 3-25.26 declination diagram SVG for collar embedding."""
     output_svg.parent.mkdir(parents=True, exist_ok=True)
 
-    ink = "#000000" if bw else "#111111"
-    muted = "#222222" if bw else "#444444"
-    rule_stroke = "#111111" if bw else "#888888"
-    bg_fill = "#FFFFFF"
+    ink = ink or ("#000000" if bw else "#111111")
+    muted = muted or ("#222222" if bw else "#444444")
+    rule_stroke = rule_stroke or ("#111111" if bw else "#888888")
+    bg_fill = bg_fill or "#FFFFFF"
     font = "Liberation Sans, DejaVu Sans, sans-serif"
 
     # Diagram geometry (left panel).
@@ -427,14 +432,19 @@ def render_grid_ref_box_svg(
     mgrs_meta: MGRSGridMeta,
     layout: SheetLayout,
     output_svg: Path,
+    *,
+    ink: str | None = None,
+    muted: str | None = None,
+    rule_stroke: str | None = None,
+    bg_fill: str | None = None,
 ) -> Path:
     """Render a military-style MGRS Grid Reference Box SVG for print collar embedding."""
     output_svg.parent.mkdir(parents=True, exist_ok=True)
 
-    ink = "#111111"
-    muted = "#444444"
-    rule_stroke = "#888888"
-    bg_fill = "#FFFFFF"
+    ink = ink or "#111111"
+    muted = muted or "#444444"
+    rule_stroke = rule_stroke or "#888888"
+    bg_fill = bg_fill or "#FFFFFF"
     font = "Liberation Sans, DejaVu Sans, sans-serif"
 
     squares_display = " / ".join(mgrs_meta.square_ids_100km)
