@@ -89,11 +89,18 @@ def _compute_overview_factors(width_px: int, height_px: int, max_zoom: int) -> l
     return factors
 
 
+def _theme_export_label(color_mode: ColorMode) -> str:
+    """User-facing theme name in export metadata. ``night-red`` stays the print palette."""
+    if color_mode == ColorMode.NIGHT_RED:
+        return "RED-LIGHT"
+    return color_mode.value.upper()
+
+
 def _paper_bg_rgb(color_mode: ColorMode) -> tuple[int, int, int]:
     if color_mode == ColorMode.COLOR:
         return (250, 249, 245)
     if color_mode == ColorMode.NIGHT_RED:
-        return (250, 249, 247)
+        return (28, 12, 12)
     if color_mode == ColorMode.RED_DARK:
         return (20, 8, 11)
     if color_mode == ColorMode.ALPINE:
@@ -225,7 +232,7 @@ def export_mbtiles(
         gdal_tile_fmt = "PNG" if tile_format == MBTilesFormat.PNG else "JPEG"
         sheet_name = spec.title or f"GridForge {layout.gzd} {workspace.mgrs_meta.center_mgrs_10m}"
         description = (
-            f"GridForge 1:{spec.scale:,} {spec.color_mode.value.upper()} topographic map "
+            f"GridForge 1:{spec.scale:,} {_theme_export_label(spec.color_mode)} topographic map "
             f"({layout.gzd}, EPSG:{layout.utm_epsg}, {workspace.vertical_datum})"
         )
 

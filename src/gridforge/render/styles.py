@@ -955,6 +955,7 @@ def _svg_marker_symbol(
     fill_hex: str = "#1A1A1A",
     outline_hex: str = "#1A1A1A",
     icons_root: Path | None = None,
+    color_mode: ColorMode | None = None,
 ) -> Any:
     """Create a crisp parameterized ``QgsMarkerSymbol`` backed by ``assets/icons/<icon>.svg``."""
     from qgis.core import QgsMarkerSymbol, QgsSvgMarkerSymbolLayer, QgsUnitTypes
@@ -962,11 +963,12 @@ def _svg_marker_symbol(
 
     svg_path = get_icon_path(icon_name, icons_root=icons_root)
     if not svg_path.is_file():
+        fallback_outline = _pal(color_mode, "halo") if color_mode == ColorMode.RED_DARK else "#FFFFFF"
         return QgsMarkerSymbol.createSimple(
             {
                 "name": "circle",
                 "color": fill_hex,
-                "outline_color": "#FFFFFF",
+                "outline_color": fallback_outline,
                 "outline_width": "0.25",
                 "outline_width_unit": "MM",
                 "size": f"{size_mm:.3f}",
@@ -991,6 +993,7 @@ def _centroid_svg_fill_symbol(
     fill_hex: str = "#1A1A1A",
     outline_hex: str = "#1A1A1A",
     icons_root: Path | None = None,
+    color_mode: ColorMode | None = None,
 ) -> Any:
     """Place a crisp SVG usage icon at the interior centroid of a building polygon."""
     from qgis.core import QgsCentroidFillSymbolLayer, QgsFillSymbol
@@ -1006,6 +1009,7 @@ def _centroid_svg_fill_symbol(
             fill_hex=fill_hex,
             outline_hex=outline_hex,
             icons_root=icons_root,
+            color_mode=color_mode,
         )
     )
     sym.appendSymbolLayer(centroid)
@@ -1120,6 +1124,7 @@ def _svg_pattern_fill_symbol(
     hatch_spacing_mm: float = 2.8,
     hatch_mm: float = 0.10,
     icons_root: Path | None = None,
+    color_mode: ColorMode | None = None,
 ) -> Any:
     """Build a canopy pattern fill combining optional soft background/hatch + SVG tree icons."""
     from qgis.core import (
@@ -1169,6 +1174,7 @@ def _svg_pattern_fill_symbol(
             fill_hex=icon_hex,
             outline_hex=icon_hex,
             icons_root=icons_root,
+            color_mode=color_mode,
         )
     )
     sym.appendSymbolLayer(pattern)
@@ -1271,6 +1277,7 @@ def _waterway_symbol(
     arrow_size_mm: float = 1.9,
     arrow_color_hex: str | None = None,
     icons_root: Path | None = None,
+    color_mode: ColorMode | None = None,
 ) -> Any:
     """Waterway line symbol with optional downstream directional chevron arrows."""
     from qgis.core import (
@@ -1309,6 +1316,7 @@ def _waterway_symbol(
                 fill_hex=ac,
                 outline_hex=ac,
                 icons_root=icons_root,
+                color_mode=color_mode,
             )
         )
         sym.appendSymbolLayer(arrows)
@@ -1680,6 +1688,7 @@ def _build_landcover_style(
                     icon_hex=_pal(color_mode, "conifer_icon"),
                     bg_hex=_pal(color_mode, "conifer_bg"),
                     icons_root=icons_root,
+                    color_mode=color_mode,
                 ),
             )
             _add_rule(
@@ -1693,6 +1702,7 @@ def _build_landcover_style(
                     icon_hex=_pal(color_mode, "decid_icon"),
                     bg_hex=_pal(color_mode, "decid_bg"),
                     icons_root=icons_root,
+                    color_mode=color_mode,
                 ),
             )
             _add_rule(
@@ -1736,6 +1746,7 @@ def _build_landcover_style(
                     hatch_spacing_mm=2.6,
                     hatch_mm=0.11,
                     icons_root=icons_root,
+                    color_mode=color_mode,
                 ),
             )
             _add_rule(
@@ -1748,6 +1759,7 @@ def _build_landcover_style(
                     icon_mm=1.65,
                     icon_hex="#5E5E5E",
                     icons_root=icons_root,
+                    color_mode=color_mode,
                 ),
             )
             _add_rule(
@@ -2383,6 +2395,7 @@ def _build_nhd_flowlines_style(
             arrow_interval_mm=arrow_iv,
             arrow_size_mm=1.7 * wf,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -2397,6 +2410,7 @@ def _build_nhd_flowlines_style(
             arrow_interval_mm=arrow_iv * 1.25,
             arrow_size_mm=1.5 * wf,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -2416,6 +2430,7 @@ def _build_nhd_flowlines_style(
             arrow_interval_mm=arrow_iv,
             arrow_size_mm=1.6 * wf,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     layer.setRenderer(QgsRuleBasedRenderer(root))
@@ -2472,6 +2487,7 @@ def _build_waterways_style(
             arrow_size_mm=2.1 * wf,
             arrow_color_hex=label_c,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -2486,6 +2502,7 @@ def _build_waterways_style(
             arrow_size_mm=1.65 * wf,
             arrow_color_hex=label_c,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -2580,50 +2597,50 @@ def _build_building_icons_style(
             root,
             "Hospital Buildings",
             "\"amenity\" IN ('hospital','clinic') OR \"building\" = 'hospital' OR \"emergency\" = 'ambulance_station'",
-            _centroid_svg_fill_symbol("hospital", 2.7 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("hospital", 2.7 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Fire Station Buildings",
             "\"amenity\" = 'fire_station' OR \"emergency\" = 'fire_station'",
-            _centroid_svg_fill_symbol("fire_station", 2.6 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("fire_station", 2.6 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Police Buildings",
             "\"amenity\" = 'police'",
-            _centroid_svg_fill_symbol("police", 2.6 * wf, fill_hex=blue, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("police", 2.6 * wf, fill_hex=blue, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "School / University Buildings",
             "\"amenity\" IN ('school','college','university') OR \"building\" = 'school'",
-            _centroid_svg_fill_symbol("school", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("school", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Place of Worship Buildings",
             "\"amenity\" = 'place_of_worship' OR \"building\" IN ('church','chapel','cathedral','mosque','temple','synagogue')",
-            _centroid_svg_fill_symbol("worship", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("worship", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Fuel Station Buildings",
             "\"amenity\" = 'fuel'",
-            _centroid_svg_fill_symbol("fuel", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("fuel", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Shelter / Hut Buildings",
             "\"amenity\" = 'shelter' OR \"building\" = 'hut'",
-            _centroid_svg_fill_symbol("shelter", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _centroid_svg_fill_symbol("shelter", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
 
     _add_rule(
         root,
         "Helipad Polygons",
         "\"aeroway\" = 'helipad'",
-        _centroid_svg_fill_symbol("helipad", 2.8 * wf, fill_hex=blue, outline_hex=blue, icons_root=icons_root),
+        _centroid_svg_fill_symbol("helipad", 2.8 * wf, fill_hex=blue, outline_hex=blue, icons_root=icons_root, color_mode=color_mode),
     )
 
     layer.setRenderer(QgsRuleBasedRenderer(root))
@@ -3075,7 +3092,7 @@ def _build_points_style(
         root,
         "Saddles & Passes",
         "\"natural\" = 'saddle'",
-        _svg_marker_symbol("saddle", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+        _svg_marker_symbol("saddle", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
     )
 
     # Highway Exits / Motorway Junctions
@@ -3097,7 +3114,7 @@ def _build_points_style(
         root,
         "Helipads",
         "\"aeroway\" = 'helipad'",
-        _svg_marker_symbol("helipad", 2.8 * wf, fill_hex=blue, outline_hex=blue, icons_root=icons_root),
+        _svg_marker_symbol("helipad", 2.8 * wf, fill_hex=blue, outline_hex=blue, icons_root=icons_root, color_mode=color_mode),
     )
     aero_sym = QgsMarkerSymbol.createSimple(
         {
@@ -3118,43 +3135,43 @@ def _build_points_style(
             root,
             "Hospitals",
             "\"amenity\" IN ('hospital','clinic') OR \"emergency\" = 'ambulance_station' OR \"building\" = 'hospital'",
-            _svg_marker_symbol("hospital", 2.7 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("hospital", 2.7 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Fire Stations",
             "\"amenity\" = 'fire_station' OR \"emergency\" = 'fire_station'",
-            _svg_marker_symbol("fire_station", 2.6 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("fire_station", 2.6 * wf, fill_hex=red, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Police Stations",
             "\"amenity\" = 'police'",
-            _svg_marker_symbol("police", 2.6 * wf, fill_hex=blue, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("police", 2.6 * wf, fill_hex=blue, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Schools & Universities",
             "\"amenity\" IN ('school','college','university') OR \"building\" = 'school'",
-            _svg_marker_symbol("school", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("school", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Places of Worship",
             "\"amenity\" = 'place_of_worship' OR \"building\" IN ('church','chapel','cathedral','mosque','temple','synagogue')",
-            _svg_marker_symbol("worship", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("worship", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Fuel Stations",
             "\"amenity\" = 'fuel'",
-            _svg_marker_symbol("fuel", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("fuel", 2.3 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
         _add_rule(
             root,
             "Shelters & Huts",
             "\"amenity\" = 'shelter' OR \"tourism\" IN ('alpine_hut','wilderness_hut','camp_site') OR \"building\" = 'hut'",
-            _svg_marker_symbol("shelter", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+            _svg_marker_symbol("shelter", 2.4 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
         )
 
     # Communications Towers & Masts
@@ -3163,7 +3180,7 @@ def _build_points_style(
         "Communications Towers & Masts",
         "\"man_made\" IN ('tower','mast','communications_tower','water_tower','lighthouse') "
         "OR \"tower:type\" IN ('communication','radio','radar')",
-        _svg_marker_symbol("comm_tower", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+        _svg_marker_symbol("comm_tower", 2.5 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
     )
 
     # Power Towers (at detailed scales <= 1:25k when show_power is enabled)
@@ -3477,7 +3494,7 @@ def _build_us_towers_style(
     fd = scale_font_delta(scale)
     c_hex = _pal(color_mode, "accent_blue")
 
-    sym = _svg_marker_symbol("obstacle_tower", 3.0 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root)
+    sym = _svg_marker_symbol("obstacle_tower", 3.0 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root, color_mode=color_mode)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 
     if carto.label_density == DensityLevel.LOW:
@@ -3534,7 +3551,7 @@ def _build_enc_navaids_style(
     fd = scale_font_delta(scale)
     c_hex = _pal(color_mode, "accent_blue")
 
-    sym = _svg_marker_symbol("navaid", 2.6 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root)
+    sym = _svg_marker_symbol("navaid", 2.6 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root, color_mode=color_mode)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 
     if carto.label_density == DensityLevel.LOW:
@@ -3965,6 +3982,7 @@ def _build_au_hydro_lines_style(
             arrow_size_mm=1.9 * wf,
             arrow_color_hex=major_c,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -3979,6 +3997,7 @@ def _build_au_hydro_lines_style(
             arrow_size_mm=1.55 * wf,
             arrow_color_hex=major_c,
             icons_root=icons_root,
+            color_mode=color_mode,
         ),
     )
     _add_rule(
@@ -4023,7 +4042,7 @@ def _build_au_hydro_points_style(
     fd = scale_font_delta(scale)
     c_hex = _pal(color_mode, "au_bore")
 
-    sym = _svg_marker_symbol("water_bore", 2.6 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root)
+    sym = _svg_marker_symbol("water_bore", 2.6 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root, color_mode=color_mode)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 
     if carto.label_density == DensityLevel.LOW:
@@ -4231,7 +4250,7 @@ def _build_au_airfields_style(
     fd = scale_font_delta(scale)
     c_hex = _pal(color_mode, "accent_blue")
 
-    sym = _svg_marker_symbol("airfield", 3.0 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root)
+    sym = _svg_marker_symbol("airfield", 3.0 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root, color_mode=color_mode)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 
     pal = QgsPalLayerSettings()
@@ -4259,7 +4278,7 @@ def _build_au_homesteads_style(
     fd = scale_font_delta(scale)
     c_hex = _pal(color_mode, "ink")
 
-    sym = _svg_marker_symbol("homestead", 2.7 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root)
+    sym = _svg_marker_symbol("homestead", 2.7 * wf, fill_hex=c_hex, outline_hex=c_hex, icons_root=icons_root, color_mode=color_mode)
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 
     if carto.label_density == DensityLevel.LOW:
@@ -4499,19 +4518,19 @@ def _build_au_state_pois_style(
         root,
         "Alpine Huts & Refuges",
         "lower(coalesce(\"poi_type\", '')) = 'hut'",
-        _svg_marker_symbol("hut", 3.1 * wf, fill_hex=hut_c, outline_hex=ink, icons_root=icons_root),
+        _svg_marker_symbol("hut", 3.1 * wf, fill_hex=hut_c, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
     )
     _add_rule(
         root,
         "Campgrounds",
         "lower(coalesce(\"poi_type\", '')) = 'campground'",
-        _svg_marker_symbol("campground", 3.0 * wf, fill_hex=camp_c, outline_hex=ink, icons_root=icons_root),
+        _svg_marker_symbol("campground", 3.0 * wf, fill_hex=camp_c, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
     )
     _add_rule(
         root,
         "Survey Trig Stations",
         "lower(coalesce(\"poi_type\", '')) = 'trig'",
-        _svg_marker_symbol("trig", 2.9 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root),
+        _svg_marker_symbol("trig", 2.9 * wf, fill_hex=ink, outline_hex=ink, icons_root=icons_root, color_mode=color_mode),
     )
     _add_rule(
         root,
@@ -4843,6 +4862,7 @@ def _build_viewshed_observers_style(
         fill_hex=fill_c,
         outline_hex=outline_c,
         icons_root=icons_root,
+        color_mode=color_mode,
     )
     layer.setRenderer(QgsSingleSymbolRenderer(sym))
 

@@ -34,6 +34,12 @@ logger = logging.getLogger(__name__)
 
 _PATH_START_OPS = frozenset({b"m", b"l", b"c", b"v", b"y", b"re"})
 _PATH_PAINT_OPS = frozenset({b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"n"})
+# One shared content-parse budget for the page and every nested Form XObject.
+_XOBJECT_PARSE_BUDGET = 50_000_000
+_XOBJECT_DEPTH_CAP = 32
+# Red-dark hairlines against the #14080B page. Both are at least 3:1.
+_RED_DARK_COLLAR_RULE = "#A04048"
+_RED_DARK_FOLD_MARK = "#A84850"
 
 _AU_STATE_TRAIL_KEYS: frozenset[str] = frozenset(
     {k.value for k in AU_STATE_TRAIL_OVERLAY_KINDS}
@@ -650,8 +656,8 @@ def _render_compact_map_key(
     key_border = "#C94848" if dark else "#333333"
     key_title = "#FFD2D2" if dark else "#111111"
     key_label = "#FFD2D2" if dark else "#111111"
-    key_rule = "#7A2A32" if dark else "#888888"
-    key_meta_rule = "#7A2A32" if dark else "#BBBBBB"
+    key_rule = _RED_DARK_COLLAR_RULE if dark else "#888888"
+    key_meta_rule = _RED_DARK_COLLAR_RULE if dark else "#BBBBBB"
     key_meta_primary = "#E8A0A0" if dark else "#333333"
     key_meta_secondary = "#C47878" if dark else "#555555"
     key_swatch_outline = "#FFD2D2" if dark else "#111111"
@@ -979,7 +985,7 @@ def _render_compact_map_key(
                 sw_w,
                 1.16,
                 fill_hex=sw_hex,
-                stroke_hex="#7A2A32" if dark else "#444444",
+                stroke_hex=_RED_DARK_COLLAR_RULE if dark else "#444444",
                 stroke_mm=0.08,
             )
         _add_label(print_layout, "Slope 30/35/45°+", lbl_x, ry - 1.15, lbl_w, 2.3, size_pt=lbl_pt, color_hex=key_label, valign="center")
@@ -1131,7 +1137,7 @@ def _render_fold_marks(print_layout: Any, layout: SheetLayout, *, dark: bool = F
     gap = 1.4
     arm = 4.0
     mark_c = "#C94848" if dark else "#222222"
-    mid_c = "#8A3238" if dark else "#555555"
+    mid_c = _RED_DARK_FOLD_MARK if dark else "#555555"
     lbl_c = "#B85C5C" if dark else "#666666"
     w_mm = 0.20
 
@@ -1296,8 +1302,8 @@ def build_print_layout(
     collar_ink_muted = "#D48888" if is_dark else "#333333"
     collar_border = "#C94848" if is_dark else "#1A1A1A"
     collar_divider = "#C94848" if is_dark else "#222222"
-    collar_rule = "#7A2A32" if is_dark else "#999999"
-    collar_fallback_stroke = "#7A2A32" if is_dark else "#888888"
+    collar_rule = _RED_DARK_COLLAR_RULE if is_dark else "#999999"
+    collar_fallback_stroke = _RED_DARK_COLLAR_RULE if is_dark else "#888888"
 
     print_layout = QgsPrintLayout(project)
     print_layout.initializeDefaults()
@@ -1624,8 +1630,41 @@ def _dense_pypdf_parse_context() -> Any:
     return nullcontext()
 
 
-def _strip_stream_orphan_closepaths(stream_obj: Any, writer: PdfWriter) -> tuple[ContentStream | None, bool]:
+def _pdf_ref_key(ref: Any) -> tuple[int, int] | None:
+    """Return the indirect object id, so a cycle is the same key on every wrapper."""
+    indirect = ref if hasattr(ref, "idnum") else getattr(ref, "indirect_reference", None)
+    idnum = getattr(indirect, "idnum", None)
+    if idnum is None:
+        return None
+    return (int(idnum), int(getattr(indirect, "generation", 0) or 0))
+
+
+def _declared_stream_length(stream_obj: Any) -> int | None:
+    """Return the stream's declared ``/Length`` without decoding it."""
+    declared = stream_obj.get("/Length")
+    if declared is None:
+        return None
+    if hasattr(declared, "get_object"):
+        declared = declared.get_object()
+    try:
+        return int(declared)
+    except (TypeError, ValueError):
+        return None
+
+
+def _strip_stream_orphan_closepaths(
+    stream_obj: Any,
+    writer: PdfWriter,
+    budget: list[int],
+) -> tuple[ContentStream | None, bool]:
     """Return ``(rewritten_stream, changed)`` after dropping ``h`` ops with no current point."""
+    declared = _declared_stream_length(stream_obj)
+    if declared is not None and declared > budget[0]:
+        return None, False
+    size = len(stream_obj.get_data())
+    if size > budget[0]:
+        return None, False
+    budget[0] -= max(size, 1)
     stream = ContentStream(stream_obj, writer)
     rewritten: list[tuple[list[Any], bytes]] = []
     has_point = False
@@ -1645,9 +1684,70 @@ def _strip_stream_orphan_closepaths(stream_obj: Any, writer: PdfWriter) -> tuple
     return stream, True
 
 
-def _strip_form_xobjects(resources: Any, writer: PdfWriter, seen: set[int]) -> bool:
-    """Recursively strip orphan closepaths from any nested PDF Form XObjects."""
+def _store_rewritten_form_stream(obj: StreamObject, rewritten: ContentStream) -> None:
+    """Write stripped operators once.
+
+    ``set_data`` on a stream that already has ``/Filter`` re-encodes a FlateDecode
+    stream. Calling ``flate_encode`` afterwards compresses those bytes again, and
+    poppler then reads the leftover zlib header as ``Unknown operator x<9c>``.
+    """
+    data = rewritten.get_data()
+    if obj.get("/Filter") is not None:
+        obj.set_data(data)
+        if "/DecodeParms" in obj:
+            del obj["/DecodeParms"]
+        return
+    obj.set_data(data)
+    if "/DecodeParms" in obj:
+        del obj["/DecodeParms"]
+    if hasattr(obj, "flate_encode"):
+        encoded = obj.flate_encode()
+        obj._data = encoded._data
+        obj[NameObject("/Filter")] = NameObject("/FlateDecode")
+
+
+def _form_nesting_exceeds_cap(resources: Any, seen: set[tuple[int, int]], depth: int) -> bool:
+    """Return whether a Form XObject chain is deeper than the cap.
+
+    ``depth`` is how many forms were already entered. The next form is refused
+    once it would pass the cap, without opening that form's own resources, so
+    the measurement itself cannot reach ``RecursionError``.
+    """
     if resources is None:
+        return False
+    res_obj = resources.get_object() if hasattr(resources, "get_object") else resources
+    if not hasattr(res_obj, "get"):
+        return False
+    xobjs = res_obj.get("/XObject")
+    if xobjs is None:
+        return False
+    xobjs = xobjs.get_object() if hasattr(xobjs, "get_object") else xobjs
+    if not hasattr(xobjs, "values"):
+        return False
+    for ref in list(xobjs.values()):
+        key = _pdf_ref_key(ref)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        obj = ref.get_object() if hasattr(ref, "get_object") else ref
+        if not isinstance(obj, StreamObject) or obj.get("/Subtype") != NameObject("/Form"):
+            continue
+        if depth + 1 > _XOBJECT_DEPTH_CAP:
+            return True
+        if _form_nesting_exceeds_cap(obj.get("/Resources"), seen, depth + 1):
+            return True
+    return False
+
+
+def _strip_form_xobjects(
+    resources: Any,
+    writer: PdfWriter,
+    seen: set[tuple[int, int]],
+    budget: list[int],
+    depth: int,
+) -> bool:
+    """Recursively strip orphan closepaths from any nested PDF Form XObjects."""
+    if depth > _XOBJECT_DEPTH_CAP or resources is None:
         return False
     res_obj = resources.get_object() if hasattr(resources, "get_object") else resources
     if not hasattr(res_obj, "get"):
@@ -1661,22 +1761,18 @@ def _strip_form_xobjects(resources: Any, writer: PdfWriter, seen: set[int]) -> b
 
     any_changed = False
     for ref in list(xobjs.values()):
+        key = _pdf_ref_key(ref)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
         obj = ref.get_object() if hasattr(ref, "get_object") else ref
-        obj_id = id(obj)
-        if obj_id in seen or not isinstance(obj, StreamObject):
+        if not isinstance(obj, StreamObject) or obj.get("/Subtype") != NameObject("/Form"):
             continue
-        seen.add(obj_id)
-        if obj.get("/Subtype") != NameObject("/Form"):
-            continue
-        rewritten, changed = _strip_stream_orphan_closepaths(obj, writer)
+        rewritten, changed = _strip_stream_orphan_closepaths(obj, writer, budget)
         if changed and rewritten is not None:
-            obj.set_data(rewritten.get_data())
-            if hasattr(obj, "flate_encode"):
-                encoded = obj.flate_encode()
-                obj._data = encoded._data
-                obj[NameObject("/Filter")] = NameObject("/FlateDecode")
+            _store_rewritten_form_stream(obj, rewritten)
             any_changed = True
-        if _strip_form_xobjects(obj.get("/Resources"), writer, seen):
+        if _strip_form_xobjects(obj.get("/Resources"), writer, seen, budget, depth + 1):
             any_changed = True
     return any_changed
 
@@ -1692,20 +1788,25 @@ def _strip_orphan_closepaths(pdf_path: Path) -> None:
     try:
         with _dense_pypdf_parse_context():
             reader = PdfReader(str(pdf_path))
+            if any(
+                _form_nesting_exceeds_cap(page.get("/Resources"), set(), 0) for page in reader.pages
+            ):
+                return
             writer = PdfWriter(clone_from=reader)
             changed = False
-            seen_xobjs: set[int] = set()
+            seen_xobjs: set[tuple[int, int]] = set()
+            budget = [_XOBJECT_PARSE_BUDGET]
             for page in writer.pages:
                 contents = page.get_contents()
                 if contents is not None:
-                    rewritten, page_changed = _strip_stream_orphan_closepaths(contents, writer)
+                    rewritten, page_changed = _strip_stream_orphan_closepaths(contents, writer, budget)
                     if page_changed and rewritten is not None:
                         page.replace_contents(rewritten)
                         # replace_contents writes the decoded stream. Recompress so a dense
                         # QGIS sheet does not grow several times just to drop an empty `h`.
                         page.compress_content_streams()
                         changed = True
-                if _strip_form_xobjects(page.get("/Resources"), writer, seen_xobjs):
+                if _strip_form_xobjects(page.get("/Resources"), writer, seen_xobjs, budget, 1):
                     changed = True
             if not changed:
                 return
