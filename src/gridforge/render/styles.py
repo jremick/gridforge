@@ -17,6 +17,7 @@ Provides:
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -758,6 +759,11 @@ _THEME_PALETTE: dict[ColorMode, dict[str, str]] = {
 def _pal(color_mode: ColorMode, key: str) -> str:
     """Look up a cartographic theme color hex for ``color_mode``."""
     return _THEME_PALETTE.get(color_mode, _THEME_PALETTE[ColorMode.COLOR])[key]
+
+
+def _normalize_bundled_icon_paths(text: str) -> str:
+    """Normalize exported SVG icon paths to ``/app/assets/icons`` for container portability."""
+    return re.sub(r"/[^\"'<>\s]*?/assets/icons", "/app/assets/icons", text)
 
 
 def _is_bw(color_mode: ColorMode) -> bool:
@@ -6157,7 +6163,8 @@ def export_qml_styles(styles_root: Path | None = None) -> list[Path]:
                     text = text[: first_nl + 1] + marker + text[first_nl + 1 :]
                 else:
                     text = marker + text
-                path.write_text(text, encoding="utf-8")
+            text = _normalize_bundled_icon_paths(text)
+            path.write_text(text, encoding="utf-8")
 
         for mode in (ColorMode.COLOR, ColorMode.BW, ColorMode.NIGHT_RED, ColorMode.RED_DARK, ColorMode.ALPINE):
             mode_dir = root / mode.value
