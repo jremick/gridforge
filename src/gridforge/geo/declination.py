@@ -272,7 +272,7 @@ def render_declination_svg(
     if dark:
         ink = "#FFD2D2"
         muted = "#E8A0A0"
-        rule_stroke = "#7A2A32"
+        rule_stroke = "#A04048"
         border_stroke = "#C94848"
         bg_fill = "#1A0B0E"
     else:
@@ -444,7 +444,7 @@ def render_grid_ref_box_svg(
     if dark:
         ink = "#FFD2D2"
         muted = "#E8A0A0"
-        rule_stroke = "#7A2A32"
+        rule_stroke = "#A04048"
         border_stroke = "#C94848"
         banner_bg = "#4A121A"
         banner_fg = "#FFD2D2"

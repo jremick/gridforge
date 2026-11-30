@@ -1303,7 +1303,7 @@ def build_print_layout(
     collar_border = "#C94848" if is_dark else "#1A1A1A"
     collar_divider = "#C94848" if is_dark else "#222222"
     collar_rule = _RED_DARK_COLLAR_RULE if is_dark else "#999999"
-    collar_fallback_stroke = "#7A2A32" if is_dark else "#888888"
+    collar_fallback_stroke = _RED_DARK_COLLAR_RULE if is_dark else "#888888"
 
     print_layout = QgsPrintLayout(project)
     print_layout.initializeDefaults()

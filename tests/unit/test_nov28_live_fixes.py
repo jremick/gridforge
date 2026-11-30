@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import shutil
 import subprocess
@@ -18,7 +19,9 @@ from pypdf.generic import ArrayObject, ContentStream, DecodedStreamObject, Dicti
 
 from gridforge.config import ColorMode, DeclinationInfo, MGRSGridMeta, SheetSpec
 from gridforge.export.kmz import _paper_bg_rgb as kmz_bg
+from gridforge.export.kmz import _theme_export_label as kmz_theme_label
 from gridforge.export.mbtiles import _paper_bg_rgb as mbtiles_bg
+from gridforge.export.mbtiles import _theme_export_label as mbtiles_theme_label
 from gridforge.geo.crs import compute_sheet_layout, utm_zone_label
 from gridforge.geo.declination import render_declination_svg, render_grid_ref_box_svg
 from gridforge.mcp.server import select_geocode_result, turnstile_guest_error
@@ -114,6 +117,10 @@ def test_night_red_id_stays_low_red_on_white_and_red_dark_is_red_on_dark() -> No
     assert kmz_bg(ColorMode.NIGHT_RED) == (28, 12, 12)
     assert mbtiles_bg(ColorMode.NIGHT_RED) == (28, 12, 12)
     assert kmz_bg(ColorMode.RED_DARK) == (20, 8, 11)
+    assert kmz_theme_label(ColorMode.NIGHT_RED) == "RED-LIGHT"
+    assert mbtiles_theme_label(ColorMode.NIGHT_RED) == "RED-LIGHT"
+    assert kmz_theme_label(ColorMode.RED_DARK) == "RED-DARK"
+    assert mbtiles_theme_label(ColorMode.COLOR) == "COLOR"
 
 
 def test_4wd_palette_is_separated_from_index_contours() -> None:
@@ -404,14 +411,8 @@ def test_form_rewrite_drops_decode_parms(tmp_path: Path) -> None:
 
 
 def test_red_dark_missing_icon_outline_uses_the_halo(tmp_path: Path) -> None:
-    probe = subprocess.run(
-        [sys.executable, "-c", "import qgis.core"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if probe.returncode != 0:
-        pytest.skip("qgis is not importable")
+    if importlib.util.find_spec("qgis") is None:
+        pytest.skip("qgis is not installed")
     script = textwrap.dedent(
         f"""
         import os
@@ -451,6 +452,7 @@ def test_dark_declination_and_grid_ref_svgs(tmp_path: Path) -> None:
     dark_decl = render_declination_svg(decl, tmp_path / "decl-dark.svg", dark=True).read_text(encoding="utf-8")
     assert "#FFFFFF" in light_decl
     assert "#1A0B0E" in dark_decl and "#FFD2D2" in dark_decl
+    assert "#A04048" in dark_decl and "#7A2A32" not in dark_decl
 
     layout = compute_sheet_layout(SheetSpec(center_lat=-37.45, center_lon=147.05, scale=25000))
     mgrs_meta = MGRSGridMeta(
@@ -466,6 +468,7 @@ def test_dark_declination_and_grid_ref_svgs(tmp_path: Path) -> None:
     dark_box = render_grid_ref_box_svg(mgrs_meta, layout, tmp_path / "box-dark.svg", dark=True).read_text(encoding="utf-8")
     assert "#FFFFFF" in light_box
     assert "#1A0B0E" in dark_box and "#4A121A" in dark_box and "#FFD2D2" in dark_box
+    assert "#A04048" in dark_box and "#7A2A32" not in dark_box
 
 
 def _finished() -> Future[None]:

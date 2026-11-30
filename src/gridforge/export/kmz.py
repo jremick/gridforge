@@ -47,6 +47,13 @@ def _run_cmd(cmd: list[str], *, step: str, timeout: int = 300) -> None:
         )
 
 
+def _theme_export_label(color_mode: ColorMode) -> str:
+    """User-facing theme name in export metadata. ``night-red`` stays the print palette."""
+    if color_mode == ColorMode.NIGHT_RED:
+        return "RED-LIGHT"
+    return color_mode.value.upper()
+
+
 def _paper_bg_rgb(color_mode: ColorMode) -> tuple[int, int, int]:
     if color_mode == ColorMode.COLOR:
         return (250, 249, 245)
@@ -434,7 +441,7 @@ def export_garmin_kmz(
             else "Map data © OpenStreetMap contributors (ODbL)"
         )
         description = (
-            f"GridForge 1:{spec.scale:,} {spec.color_mode.value.upper()} Garmin Custom Map "
+            f"GridForge 1:{spec.scale:,} {_theme_export_label(spec.color_mode)} Garmin Custom Map "
             f"({layout.gzd}, EPSG:{layout.utm_epsg}, {workspace.vertical_datum}). {attributions}"
         )
 
