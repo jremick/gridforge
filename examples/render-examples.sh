@@ -13,7 +13,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${REPO_ROOT}/out"
 PACKS_DIR="${REPO_ROOT}/packs"
-IMAGE="${GRIDFORGE_IMAGE:-ghcr.io/jremick/gridforge:v1.8.0@sha256:0295486005f9aa70e16205fe90da4b7244e1b6e597b8d2002fde9ff8a0ef8aae}"
+IMAGE="${GRIDFORGE_IMAGE:-ghcr.io/jremick/gridforge:v1.9.0@sha256:5f8be65d7c06cec09ff9150c35248b53adc627ff19274c177baed6cdbf1903a7}"
 
 mkdir -p "${OUT_DIR}" "${PACKS_DIR}"
 
