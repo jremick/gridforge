@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import os
 import queue
 import re
 import shutil
@@ -213,11 +214,12 @@ class PackTaskManager:
         return slug, self._checked_pack_target(slug)
 
     def _checked_pack_target(self, slug: str) -> Path:
-        if not _PACK_ID_RE.fullmatch(slug):
+        name = os.path.basename(slug)
+        if name != slug or not _PACK_ID_RE.fullmatch(name):
             raise ValueError(f"Derived pack directory name '{slug}' is invalid.")
 
-        target = self._packs_dir / slug
-        if target.is_symlink() or target.resolve() != target:
+        target = self._packs_dir / name
+        if target.is_symlink() or target.parent != self._packs_dir or target.resolve() != target:
             raise ValueError("Pack output must be a direct, unlinked directory.")
         return target
 

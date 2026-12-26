@@ -737,17 +737,24 @@ def cancel_job(db_path: Path, job_id: str) -> JobRecord | None:
         conn.close()
 
 
+def resolve_job_child(parent: Path, part: str) -> Path:
+    """Resolve one exact, unlinked entry under an already canonical job directory."""
+    name = os.path.basename(part)
+    if name != part or name in {"", ".", ".."} or "\x00" in name or "\\" in name:
+        raise ValueError("Invalid job path component.")
+    child = parent / name
+    if child.is_symlink() or child.parent != parent or child.resolve() != child:
+        raise ValueError("Job paths must be direct, unlinked entries.")
+    return child
+
+
 def resolve_job_path(data_dir: Path, job_id: str, *parts: str) -> Path:
     """Keep each job and its files in their own workspace, even for sibling links."""
     if not JOB_ID_RE.fullmatch(job_id):
         raise ValueError("Invalid job ID.")
-    path = data_dir.resolve()
-    for part in (job_id, *parts):
-        if not part or part in {".", ".."} or "\x00" in part or "\\" in part or Path(part).name != part:
-            raise ValueError("Invalid job path component.")
-        path = path / part
-        if path.is_symlink() or path.resolve() != path:
-            raise ValueError("Linked job paths are not supported.")
+    path = resolve_job_child(data_dir.resolve(), job_id)
+    for part in parts:
+        path = resolve_job_child(path, part)
     return path
 
 

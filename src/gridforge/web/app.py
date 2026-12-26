@@ -1308,12 +1308,15 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
 
     def _resolve_job_pdf(job_id: str, record: JobRecord) -> Path | None:
+        artifacts_dir = _job_path(job_id, "artifacts")
         filenames = [a.filename for a in record.artifacts if a.kind == "pdf"]
         if not filenames:
-            artifacts_dir = _job_path(job_id, "artifacts")
             filenames = sorted(p.name for p in artifacts_dir.glob("*.pdf"))
         for filename in filenames:
-            candidate = _job_path(job_id, "artifacts", filename)
+            try:
+                candidate = db.resolve_job_child(artifacts_dir, filename)
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
             if candidate.is_file():
                 return candidate
         return None

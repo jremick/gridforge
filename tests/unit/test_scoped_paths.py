@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 
 from gridforge.config import DemSourceKind
 from gridforge.packs.builder import load_pack_manifest, resolve_pack_asset_path
@@ -40,6 +41,35 @@ def test_job_storage_stays_in_the_selected_workspace(tmp_path: Path) -> None:
         assert (other / "thumbnail.png").read_bytes() == b"preview"
 
 
+def test_job_pdf_preserves_exact_filename(tmp_path: Path) -> None:
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    app = create_app(data_dir=jobs, packs_dir=tmp_path / "packs", web_dist_dir=tmp_path / "dist")
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        response = client.post("/api/jobs", json={"center": "-33.732, 150.312"})
+        assert response.status_code == 202
+        job_id = response.json()["job_id"]
+        filename = "North Ridge – Sheet 1.2.pdf"
+        artifacts = jobs / job_id / "artifacts"
+        artifacts.mkdir(parents=True)
+        pdf = artifacts / filename
+        writer = PdfWriter()
+        writer.add_blank_page(width=595, height=842)
+        with pdf.open("wb") as fp:
+            writer.write(fp)
+        writer.close()
+
+        url = f"/api/jobs/{job_id}"
+        pages = client.get(f"{url}/pages")
+        assert pages.status_code == 200
+        assert pages.json()["page_count"] == 1
+        assert client.get(f"{url}/artifacts/{filename}").content == pdf.read_bytes()
+        with pytest.raises(ValueError):
+            db.resolve_job_path(jobs, job_id, "artifacts", f"archive/{filename}")
+        assert client.delete(url).status_code == 200
+        assert not (jobs / job_id).exists()
+
+
 def test_page_cache_uses_only_direct_directories(tmp_path: Path) -> None:
     workspace = tmp_path / "page_job"
     workspace.mkdir()
@@ -69,6 +99,8 @@ def test_pack_build_name_cannot_alias_another_pack(tmp_path: Path) -> None:
     target = tmp_path / "target"
     target.mkdir()
     assert manager._resolve_target_dir(preset, "Target") == ("target", target.resolve())
+    with pytest.raises(ValueError):
+        manager._checked_pack_target("archive/target")
     (tmp_path / "alias").symlink_to(target, target_is_directory=True)
     with pytest.raises(ValueError):
         manager._resolve_target_dir(preset, "Alias")
