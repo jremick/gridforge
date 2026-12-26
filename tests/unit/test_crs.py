@@ -22,6 +22,10 @@ from gridforge.geo.crs import (
 
 
 class TestParseCenter:
+    @pytest.mark.parametrize("text", ["-.5 150.", "-5e-1 +1.5E2", "-.5, 150"])
+    def test_numeric_center_notation(self, text: str) -> None:
+        assert parse_center(text) == (-0.5, 150.0, None)
+
     def test_parse_lat_lon_with_spaces(self) -> None:
         lat, lon, mgrs_str = parse_center("-33.732, 150.312")
         assert lat == pytest.approx(-33.732)

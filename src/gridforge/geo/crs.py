@@ -89,13 +89,9 @@ def parse_center(center_str: str) -> tuple[float, float, str | None]:
     cleaned = center_str.strip()
 
     # Check numeric lat,lon format first (supports decimal & scientific notation).
-    _num_pair_re = re.compile(
-        r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
-        r"(?:\s*,\s*|\s+)"
-        r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$"
-    )
-    if _num_pair_re.match(cleaned) or "," in cleaned:
-        parts = [p.strip() for p in cleaned.split(",")] if "," in cleaned else cleaned.split()
+    number = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+    parts = [p.strip() for p in cleaned.split(",")] if "," in cleaned else cleaned.split()
+    if "," in cleaned or (len(parts) == 2 and all(number.fullmatch(p) for p in parts)):
         if len(parts) != 2:
             raise ValueError(
                 f"Invalid lat,lon center '{center_str}'. Expected 'lat,lon' or an MGRS string."

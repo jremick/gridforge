@@ -678,8 +678,8 @@ def build_viewshed_products(
                     "COMPRESS=NONE",
                     "-co",
                     "TILED=YES",
-                    str(dem_utm_tif),
-                    str(tmp_vs_dem),
+                    _gdal_file_arg(dem_utm_tif),
+                    _gdal_file_arg(tmp_vs_dem),
                 ],
                 context="gdalwarp (viewshed 10m downsample)",
             )
@@ -745,8 +745,8 @@ def build_viewshed_products(
                 "0",
                 "-f",
                 "GTiff",
-                str(vs_dem_path),
-                str(tmp_obs_tif),
+                _gdal_file_arg(vs_dem_path),
+                _gdal_file_arg(tmp_obs_tif),
             ]
             logger.info(
                 "Computing GDAL viewshed for '%s' (oz=%gm, tz=%gm, md=%gm)",
@@ -927,8 +927,8 @@ def compute_viewshed_geojson(
                 str(DEM_NODATA),
                 "-ot",
                 "Float32",
-                str(dem_utm_tif),
-                str(tmp_dem),
+                _gdal_file_arg(dem_utm_tif),
+                _gdal_file_arg(tmp_dem),
             ]
             _run_subprocess(warp_cmd, context="gdalwarp (viewshed preview downsample)")
             dem_for_vs = tmp_dem
@@ -953,8 +953,8 @@ def compute_viewshed_geojson(
             "0",
             "-f",
             "GTiff",
-            str(dem_for_vs),
-            str(tmp_vs),
+            _gdal_file_arg(dem_for_vs),
+            _gdal_file_arg(tmp_vs),
         ]
         _run_subprocess(vs_cmd, context="gdal_viewshed (preview)")
 
@@ -1306,8 +1306,8 @@ def build_slope_shading(
             "COMPRESS=NONE",
             "-co",
             "TILED=YES",
-            str(dem_utm_tif),
-            str(slope_deg_tif),
+            _gdal_file_arg(dem_utm_tif),
+            _gdal_file_arg(slope_deg_tif),
         ]
         logger.info("Computing terrain slope in degrees -> %s", slope_deg_tif)
         _run_subprocess(slope_cmd, context="gdaldem slope")
@@ -1323,9 +1323,9 @@ def build_slope_shading(
             "COMPRESS=NONE",
             "-co",
             "TILED=YES",
-            str(slope_deg_tif),
-            str(color_table_txt),
-            str(slope_tif),
+            _gdal_file_arg(slope_deg_tif),
+            _gdal_file_arg(color_table_txt),
+            _gdal_file_arg(slope_tif),
         ]
         logger.info("Generating %s slope-angle shading RGBA raster -> %s", color_mode.value, slope_tif)
         _run_subprocess(relief_cmd, context="gdaldem color-relief (slope shading)")
@@ -1336,7 +1336,14 @@ def build_slope_shading(
     return slope_tif
 
 
+def _gdal_file_arg(path: Path) -> str:
+    """Keep even a relative filename beginning with '-' in a positional file argument."""
+    return str(path.absolute())
+
+
 def _run_subprocess(cmd: list[str], context: str, *, timeout: int = 300) -> None:
+    if not cmd or cmd[0] not in {"gdalwarp", "gdal_viewshed", "gdaldem", "gdal_contour"}:
+        raise ValueError("Unknown terrain tool")
     env = build_safe_subprocess_env(
         extra={"GDAL_NUM_THREADS": "2"},
         allow_network=False,
@@ -1469,8 +1476,8 @@ def build_terrain_products(
             "COMPRESS=NONE",
             "-co",
             "TILED=YES",
-            str(src_dem),
-            str(dem_utm_tif),
+            _gdal_file_arg(src_dem),
+            _gdal_file_arg(dem_utm_tif),
         ]
         logger.info(
             "Warping DEM (native %.2f m) to EPSG:%d at %.2f m resolution -> %s",
@@ -1517,8 +1524,8 @@ def build_terrain_products(
             "COMPRESS=NONE",
             "-co",
             "TILED=YES",
-            str(dem_utm_tif),
-            str(hillshade_tif),
+            _gdal_file_arg(dem_utm_tif),
+            _gdal_file_arg(hillshade_tif),
         ]
         logger.info("Generating multi-directional hillshade (z=%g) -> %s", z_factor, hillshade_tif)
         _run_subprocess(hillshade_cmd, context="gdaldem hillshade")
@@ -1543,8 +1550,8 @@ def build_terrain_products(
             "GPKG",
             "-nln",
             "contours",
-            str(dem_utm_tif),
-            str(terrain_gpkg),
+            _gdal_file_arg(dem_utm_tif),
+            _gdal_file_arg(terrain_gpkg),
         ]
         logger.info("Generating contours (%s) -> %s", interval_display, terrain_gpkg)
         _run_subprocess(contour_cmd, context="gdal_contour")

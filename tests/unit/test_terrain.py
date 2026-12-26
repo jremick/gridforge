@@ -22,6 +22,8 @@ from gridforge.config import (
     Units,
 )
 from gridforge.pipeline.terrain import (
+    _gdal_file_arg,
+    _run_subprocess,
     build_terrain_products,
     choose_contour_interval,
     choose_warp_resolution_and_z,
@@ -31,6 +33,22 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 HAS_GDAL_TERRAIN = all(
     shutil.which(cmd) is not None for cmd in ("gdalwarp", "gdaldem", "gdal_contour")
 )
+
+
+def test_terrain_file_arguments_preserve_names_and_cannot_be_options(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    relative = Path("-survey area.tif")
+    assert _gdal_file_arg(relative) == str(tmp_path / relative)
+    assert _gdal_file_arg(tmp_path / relative) == str(tmp_path / relative)
+
+
+def test_terrain_commands_require_known_tools(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Unexpected process launch")
+
+    monkeypatch.setattr("gridforge.pipeline.terrain.subprocess.run", unexpected)
+    with pytest.raises(ValueError, match="Unknown terrain tool"):
+        _run_subprocess(["unlisted"], context="test")
 
 
 def _blue_mountains_layout(units: Units = Units.METRIC, scale: int = 25000) -> SheetLayout:

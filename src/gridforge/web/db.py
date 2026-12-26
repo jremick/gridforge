@@ -21,6 +21,7 @@ from gridforge.config import ColorMode, Orientation, PaperSize
 from gridforge.web.schemas import JobArtifact, JobRecord, JobStatus
 
 logger = logging.getLogger(__name__)
+JOB_ID_RE = re.compile(r"[a-zA-Z0-9_-]{8,64}\Z")
 
 
 def _utc_now_iso() -> str:
@@ -736,8 +737,30 @@ def cancel_job(db_path: Path, job_id: str) -> JobRecord | None:
         conn.close()
 
 
+def resolve_job_child(parent: Path, part: str) -> Path:
+    """Resolve one exact, unlinked entry under an already canonical job directory."""
+    name = os.path.basename(part)
+    if name != part or name in {"", ".", ".."} or "\x00" in name or "\\" in name:
+        raise ValueError("Invalid job path component.")
+    child = parent / name
+    if child.is_symlink() or child.parent != parent or child.resolve() != child:
+        raise ValueError("Job paths must be direct, unlinked entries.")
+    return child
+
+
+def resolve_job_path(data_dir: Path, job_id: str, *parts: str) -> Path:
+    """Keep each job and its files in their own workspace, even for sibling links."""
+    if not JOB_ID_RE.fullmatch(job_id):
+        raise ValueError("Invalid job ID.")
+    path = resolve_job_child(data_dir.resolve(), job_id)
+    for part in parts:
+        path = resolve_job_child(path, part)
+    return path
+
+
 def delete_job(db_path: Path, job_id: str, *, data_dir: Path | None = None) -> bool:
     """Delete a job from SQLite and remove its artifact/upload directory on disk."""
+    job_dir = resolve_job_path(data_dir, job_id) if data_dir is not None else None
     conn = _connect(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -750,10 +773,8 @@ def delete_job(db_path: Path, job_id: str, *, data_dir: Path | None = None) -> b
     finally:
         conn.close()
 
-    if deleted and data_dir is not None:
-        job_dir = (data_dir / job_id).resolve()
-        if job_dir.is_relative_to(data_dir.resolve()) and job_dir.exists():
-            shutil.rmtree(job_dir, ignore_errors=True)
+    if deleted and job_dir is not None:
+        shutil.rmtree(job_dir, ignore_errors=True)
 
     return deleted
 
