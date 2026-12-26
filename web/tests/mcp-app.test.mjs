@@ -252,6 +252,10 @@ test("Built single-file mcp_app.html exists, is < 500 KB, CSP-safe, and uses @mo
   assert.match(html, /<style\b/i, "CSS must be inlined");
   assert.match(html, /<script\b/i, "JS must be inlined");
 
+  const packSearch = html.match(/<input\b[^>]*\bdata-pack-search\b[^>]*>/i);
+  assert.ok(packSearch, "Offline pack search must be available");
+  assert.doesNotMatch(packSearch[0], /\svalue\s*=/i, "Restore search text through the input property, outside the HTML template");
+
   // Strict CSP: zero external scripts or stylesheets
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i, "Must not load external scripts");
   assert.doesNotMatch(html, /<link\b[^>]*\brel=["']stylesheet["']/i, "Must not load external stylesheets");

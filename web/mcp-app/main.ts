@@ -94,7 +94,7 @@ let pollInFlight = false;
 let toastTimer: number | null = null;
 
 const app = new App(
-  { name: "GridForge", version: "1.9.1" },
+  { name: "GridForge", version: "1.9.2" },
   {},
   { autoResize: true }
 );
@@ -1526,7 +1526,7 @@ function renderPacksView(p: PacksViewPayload): string {
             )
             .join("")}
         </div>
-        <input type="text" class="gf-input" style="max-width:210px;" data-pack-search placeholder="Filter regions…" value="${escapeHtml(state.packsSearchQuery)}" />
+        <input type="text" class="gf-input" style="max-width:210px;" data-pack-search placeholder="Filter regions…" />
       </div>
       ${
         filteredRegions.length === 0
@@ -2130,6 +2130,8 @@ function bindPacksEvents(root: HTMLElement, p: PacksViewPayload): void {
   });
 
   const searchInput = root.querySelector<HTMLInputElement>("[data-pack-search]");
+  // Restore the query as text after each render, without passing it through HTML.
+  if (searchInput) searchInput.value = state.packsSearchQuery;
   searchInput?.addEventListener("input", () => {
     state.packsSearchQuery = searchInput.value;
     const pos = searchInput.selectionStart ?? searchInput.value.length;
@@ -2368,7 +2370,7 @@ function buildDemoSheetPngBase64(page: number, title: string): string {
   ctx.fillText("0        1        2        3        4 km", 46, 926);
   ctx.font = "500 11px system-ui, sans-serif";
   ctx.fillStyle = "#475569";
-  ctx.fillText("Data: OpenStreetMap (ODbL) · ELVIS 5m DEM (CC BY 4.0) · NSW Spatial Trails · GridForge v1.9.1", 46, 962);
+  ctx.fillText("Data: OpenStreetMap (ODbL) · ELVIS 5m DEM (CC BY 4.0) · NSW Spatial Trails · GridForge v1.9.2", 46, 962);
   ctx.fillText(page === 1 ? "SHEET A1 — PRIMARY TOPOGRAPHIC MAP" : `SUPPLEMENT PAGE ${page} — CALIBRATION & NAVIGATION CARD`, 46, 984);
 
   const dataUrl = c.toDataURL("image/png");

@@ -5,6 +5,17 @@ All notable changes to **GridForge** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.2] - 2026-12-27
+
+### Fixed
+
+- Offline previews use the installed pack's manifest ID, including when its directory has been renamed. A missing local elevation file now produces a clear error without contacting an online terrain provider.
+- Artifact downloads require a stored job and the exact file name. Preview caches, job cleanup and offline pack builds reject linked directories that could point to another workspace.
+- Terrain rendering accepts only the expected GDAL tools and passes absolute file paths. Coordinate parsing still accepts decimal, scientific and MGRS notation.
+- Provider warnings omit request addresses and response details. Cloud Build excludes local map outputs and worktree metadata while retaining the synthetic test fixtures.
+- Updated the web build's transitive cross-spawn dependency to 7.1.2.
+- The MCP pack search restores the text directly in the input field after filtering, keeping the query out of the HTML template.
+
 ## [1.9.1] - 2026-11-30
 
 Fix-forward patch release for `v1.9.0` (`#19`) restoring the Red-Light Safe (`night-red`) dark paper fill in KMZ and MBTiles exports, preventing double-compressed Form XObjects in the PDF closepath cleanup, bounding PDF form parsing and cloning, and raising the remaining Night-Red (`red-dark`) sheet rules to 3:1 contrast.
