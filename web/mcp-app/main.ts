@@ -1526,7 +1526,7 @@ function renderPacksView(p: PacksViewPayload): string {
             )
             .join("")}
         </div>
-        <input type="text" class="gf-input" style="max-width:210px;" data-pack-search placeholder="Filter regions…" value="${escapeHtml(state.packsSearchQuery)}" />
+        <input type="text" class="gf-input" style="max-width:210px;" data-pack-search placeholder="Filter regions…" />
       </div>
       ${
         filteredRegions.length === 0
@@ -2130,6 +2130,8 @@ function bindPacksEvents(root: HTMLElement, p: PacksViewPayload): void {
   });
 
   const searchInput = root.querySelector<HTMLInputElement>("[data-pack-search]");
+  // Restore the query as text after each render, without passing it through HTML.
+  if (searchInput) searchInput.value = state.packsSearchQuery;
   searchInput?.addEventListener("input", () => {
     state.packsSearchQuery = searchInput.value;
     const pos = searchInput.selectionStart ?? searchInput.value.length;

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Terrain rendering accepts only the expected GDAL tools and passes absolute file paths. Coordinate parsing still accepts decimal, scientific and MGRS notation.
 - Provider warnings omit request addresses and response details. Cloud Build excludes local map outputs and worktree metadata while retaining the synthetic test fixtures.
 - Updated the web build's transitive cross-spawn dependency to 7.1.2.
+- The MCP pack search restores the text directly in the input field after filtering, keeping the query out of the HTML template.
 
 ## [1.9.1] - 2026-11-30
 
