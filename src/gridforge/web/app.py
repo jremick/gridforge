@@ -3377,25 +3377,29 @@ def create_app(
                 detail=f"Page {page_num} out of range (1..{page_count}).",
             )
 
-        cached_png = _job_path(record, "pages", f"page_{page_num}_{width}.png")
+        # Use the same canonical decimal values for file names and the renderer.
+        page_decimal = str(int(page_num))
+        width_decimal = str(int(width))
+        preview_stem = f"page_{page_decimal}_{width_decimal}"
+        cached_png = _job_path(record, "pages", f"{preview_stem}.png")
         pages_dir = cached_png.parent
 
         if not cached_png.is_file():
             with _get_thumb_lock(f"{job_id}:p{page_num}:{width}"):
                 if not cached_png.is_file():
                     pages_dir.mkdir(parents=True, exist_ok=True)
-                    tmp_prefix = pages_dir / f".page_{page_num}_{width}_{uuid.uuid4().hex[:8]}"
+                    tmp_prefix = pages_dir / f".{preview_stem}_{uuid.uuid4().hex[:8]}"
                     with _acquire_preview_slot():
                         proc = subprocess.run(
                             [
                                 "pdftoppm",
                                 "-png",
                                 "-f",
-                                str(page_num),
+                                page_decimal,
                                 "-l",
-                                str(page_num),
+                                page_decimal,
                                 "-scale-to",
-                                str(width),
+                                width_decimal,
                                 "-singlefile",
                                 str(source_pdf),
                                 str(tmp_prefix),

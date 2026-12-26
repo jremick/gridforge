@@ -64,6 +64,12 @@ def test_job_pdf_preserves_exact_filename(tmp_path: Path) -> None:
         pages = client.get(f"{url}/pages")
         assert pages.status_code == 200
         assert pages.json()["page_count"] == 1
+        previews = jobs / job_id / "pages"
+        previews.mkdir()
+        (previews / "page_1_480.png").write_bytes(b"cached")
+        assert client.get(f"{url}/pages/001.png?width=0480").content == b"cached"
+        assert client.get(f"{url}/pages/1.5.png?width=480").status_code == 422
+        assert client.get(f"{url}/pages/1.png?width=0").status_code == 422
         assert client.get(f"{url}/artifacts/{filename}").content == pdf.read_bytes()
         assert client.get(f"{url}/artifacts/{filename.lower()}").status_code == 404
         with pytest.raises(ValueError):
