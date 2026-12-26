@@ -951,15 +951,14 @@ def resolve_pack_asset_path(pack_dir: Path | str, rel_path: str | Path) -> Path:
     if not raw or "\x00" in raw or Path(raw).is_absolute():
         raise ValueError(f"Offline pack asset path '{rel_path}' must be a relative path.")
     candidate = (resolved_pack / raw).resolve()
-    if not candidate.is_relative_to(resolved_pack):
+    if candidate == resolved_pack or not candidate.is_relative_to(resolved_pack):
         raise ValueError(f"Offline pack asset path '{rel_path}' escapes pack directory.")
     return candidate
 
 
 def load_pack_manifest(pack_dir: Path | str) -> PackManifest:
     """Load and validate ``pack.json`` from an offline pack directory."""
-    resolved = Path(pack_dir).resolve()
-    manifest_path = resolved / "pack.json"
+    manifest_path = resolve_pack_asset_path(pack_dir, "pack.json")
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Offline pack manifest not found at '{manifest_path}'.")
     return PackManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))

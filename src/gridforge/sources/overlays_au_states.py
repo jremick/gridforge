@@ -367,10 +367,11 @@ def query_wfs_geojson(
                     body = b"".join(bounded_response_chunks(resp, max_bytes=_MAX_WFS_BYTES, deadline=deadline))
                 features = _bounded_wfs_features(json.loads(body), feature_limit)
             except (ValueError, OverflowError, RecursionError) as exc:
-                last_error = f"{_redact_url_secrets(wfs_url)} ({type_name}): {exc}"
+                # Provider URLs and exception messages can both contain credentials.
+                last_error = type(exc).__name__
                 break
             except Exception as exc:
-                last_error = f"{_redact_url_secrets(wfs_url)} ({type_name}, try={attempt + 1}): {_redact_url_secrets(str(exc))}"
+                last_error = f"{type(exc).__name__}, try={attempt + 1}"
                 continue
 
             write_cache_bytes(cache_path, body)

@@ -210,13 +210,16 @@ class PackTaskManager:
         else:
             slug = _slugify(preset.region_id)
 
-        if not _PACK_ID_RE.match(slug):
+        return slug, self._checked_pack_target(slug)
+
+    def _checked_pack_target(self, slug: str) -> Path:
+        if not _PACK_ID_RE.fullmatch(slug):
             raise ValueError(f"Derived pack directory name '{slug}' is invalid.")
 
-        target = (self._packs_dir / slug).resolve()
-        if not target.is_relative_to(self._packs_dir) or target == self._packs_dir:
-            raise ValueError("Pack output directory escapes configured packs directory.")
-        return (slug, target)
+        target = self._packs_dir / slug
+        if target.is_symlink() or target.resolve() != target:
+            raise ValueError("Pack output must be a direct, unlinked directory.")
+        return target
 
     def enqueue_build(self, req: PackBuildRequest) -> PackTaskRecord:
         """Validate region/bbox and enqueue a single-concurrency pack build task."""
@@ -289,9 +292,10 @@ class PackTaskManager:
                     p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
                 ):
                     build_kwargs["include_basemap"] = req.include_basemap
+                # The target may have changed while this build waited in the queue.
                 manifest = self._builder(
                     req.region_or_bbox,
-                    out_dir,
+                    self._checked_pack_target(out_dir.name),
                     **build_kwargs,
                 )
                 elapsed = round(time.perf_counter() - t0, 3)

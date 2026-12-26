@@ -65,6 +65,21 @@ def test_wfs_rejects_over_budget_response_and_keeps_cache_empty(tmp_path, monkey
     assert not cache.exists()
 
 
+@pytest.mark.parametrize("error", [ValueError, httpx.ReadError])
+def test_wfs_logs_failure_class_without_request_details(tmp_path, caplog, error):
+    def handler(request):
+        raise error("private response details")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert overlays_au_states.query_wfs_geojson(
+            "https://wfs.example.invalid/private-endpoint", "trails", _BBOX,
+            cache_path=tmp_path / "layer.json", retries=1, client=client,
+        ) == []
+    assert error.__name__ in caplog.text
+    assert "private response details" not in caplog.text
+    assert "private-endpoint" not in caplog.text
+
+
 def test_wfs_revalidates_existing_cache_then_serves_bounded_response(tmp_path):
     cache = tmp_path / "layer.json"
     cache.write_text(json.dumps([_POINT] * 5))

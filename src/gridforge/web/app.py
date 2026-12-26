@@ -178,7 +178,7 @@ _HTTP_422: int = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
 _HTTP_413: int = getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413)
 MAX_UPLOAD_BYTES: int = 25 * 1024 * 1024  # 25 MiB
 ALLOWED_OVERLAY_EXTS: frozenset[str] = frozenset({".geojson", ".json", ".gpx", ".csv"})
-_JOB_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+_JOB_ID_RE = db.JOB_ID_RE
 _PACK_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _MGRS_SPLIT_RE = re.compile(r"^0?([1-9]|[1-5]\d|60)([C-HJ-NP-X])([A-HJ-NP-Z]{2})(\d*)$")
 
@@ -1301,20 +1301,22 @@ def create_app(
             )
         return record.model_copy(update={"artifacts": enriched})
 
+    def _job_path(job_id: str, *parts: str) -> Path:
+        try:
+            return db.resolve_job_path(resolved_data_dir, job_id, *parts)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
+
     def _resolve_job_pdf(job_id: str, record: JobRecord) -> Path | None:
-        job_root = (resolved_data_dir / job_id).resolve()
-        if not job_root.is_relative_to(resolved_data_dir):
-            return None
-        artifacts_dir = (job_root / "artifacts").resolve()
-        pdf_candidates = [
-            artifacts_dir / a.filename for a in record.artifacts if a.kind == "pdf"
-        ]
-        if not pdf_candidates and artifacts_dir.is_dir():
-            pdf_candidates = sorted(artifacts_dir.glob("*.pdf"))
-        source_pdf = next((p.resolve() for p in pdf_candidates if p.is_file()), None)
-        if source_pdf is None or not source_pdf.is_relative_to(artifacts_dir):
-            return None
-        return source_pdf
+        filenames = [a.filename for a in record.artifacts if a.kind == "pdf"]
+        if not filenames:
+            artifacts_dir = _job_path(job_id, "artifacts")
+            filenames = sorted(p.name for p in artifacts_dir.glob("*.pdf"))
+        for filename in filenames:
+            candidate = _job_path(job_id, "artifacts", filename)
+            if candidate.is_file():
+                return candidate
+        return None
 
     @application.get(
         "/api/health",
@@ -2063,7 +2065,6 @@ def create_app(
                 return compute_viewshed_preview(
                     req,
                     packs_dir=resolved_packs_dir,
-                    pack_dir_finder=pack_manager.find_pack_dir,
                 )
         except HTTPException:
             raise
@@ -2127,7 +2128,6 @@ def create_app(
                 return compute_rf_link_preview(
                     req,
                     packs_dir=resolved_packs_dir,
-                    pack_dir_finder=pack_manager.find_pack_dir,
                 )
         except HTTPException:
             raise
@@ -2198,12 +2198,10 @@ def create_app(
                     return compute_ruler_preview(
                         req,
                         packs_dir=resolved_packs_dir,
-                        pack_dir_finder=pack_manager.find_pack_dir,
                     )
             return compute_ruler_preview(
                 req,
                 packs_dir=resolved_packs_dir,
-                pack_dir_finder=pack_manager.find_pack_dir,
             )
         except HTTPException:
             raise
@@ -3144,7 +3142,10 @@ def create_app(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to delete this job.",
             )
-        deleted = db.delete_job(db_path, job_id, data_dir=resolved_data_dir)
+        try:
+            deleted = db.delete_job(db_path, job_id, data_dir=resolved_data_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
         if not deleted:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
         return {"deleted": True, "job_id": job_id}
@@ -3208,13 +3209,7 @@ def create_app(
                         detail="You do not have permission to download this artifact.",
                     )
 
-        artifacts_dir = (resolved_data_dir / job_id / "artifacts").resolve()
-        candidate = (artifacts_dir / filename).resolve()
-        if not candidate.is_relative_to(artifacts_dir):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Artifact path escapes job directory.",
-            )
+        candidate = _job_path(job_id, "artifacts", filename)
         if not candidate.is_file():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -3350,9 +3345,7 @@ def create_app(
                     detail="You do not have permission to access this page preview.",
                 )
 
-        job_root = (resolved_data_dir / job_id).resolve()
-        if not job_root.is_relative_to(resolved_data_dir):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id.")
+        job_root = _job_path(job_id)
 
         source_pdf = _resolve_job_pdf(job_id, record)
         if source_pdf is None:
@@ -3374,12 +3367,8 @@ def create_app(
                 detail=f"Page {page_num} out of range (1..{page_count}).",
             )
 
-        pages_dir = (job_root / "pages").resolve()
-        if not pages_dir.is_relative_to(job_root):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id.")
-        cached_png = (pages_dir / f"page_{page_num}_{width}.png").resolve()
-        if not cached_png.is_relative_to(pages_dir):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid page preview path.")
+        cached_png = _job_path(job_id, "pages", f"page_{page_num}_{width}.png")
+        pages_dir = cached_png.parent
 
         if not cached_png.is_file():
             with _get_thumb_lock(f"{job_id}:p{page_num}:{width}"):
@@ -3458,11 +3447,8 @@ def create_app(
                 detail="You do not have permission to access this thumbnail.",
             )
 
-        job_root = (resolved_data_dir / job_id).resolve()
-        if not job_root.is_relative_to(resolved_data_dir):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job_id.")
-
-        thumb_path = (job_root / "thumbnail.png").resolve()
+        thumb_path = _job_path(job_id, "thumbnail.png")
+        job_root = thumb_path.parent
         if not thumb_path.is_file():
             with _get_thumb_lock(job_id):
                 if not thumb_path.is_file():

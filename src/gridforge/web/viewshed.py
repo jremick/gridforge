@@ -32,7 +32,7 @@ from gridforge.config import (
 from gridforge.geo.crs import MAX_UTM_LAT, MIN_UTM_LAT, _utm_bbox_to_wgs84, resolve_utm_zone
 from gridforge.geo.strip_atlas import _format_mgrs_10m, _sample_dem_point_bilinear
 from gridforge.geo.tactical import RulerMetricsResponse, compute_ruler_metrics
-from gridforge.packs.builder import load_pack_manifest
+from gridforge.packs.builder import load_pack_manifest, resolve_pack_asset_path, resolve_pack_directory
 from gridforge.pipeline import terrain as terrain_mod
 from gridforge.sources.dem_au_elvis import AUElvisDEMSource
 from gridforge.sources.dem_ca_hrdem import CanadaHRDEMSource
@@ -175,23 +175,31 @@ def _resolve_preview_elevation_source(
     packs_dir: Path | None = None,
     pack_dir_finder: Any | None = None,
 ) -> Any:
-    if pack_id and packs_dir is not None:
-        from gridforge.packs.builder import resolve_pack_asset_path
-
-        resolved_packs_root = Path(packs_dir).resolve()
-        raw_pack_dir = (
-            pack_dir_finder(pack_id)
-            if pack_dir_finder is not None
-            else (resolved_packs_root / pack_id)
-        )
-        if raw_pack_dir is not None:
-            resolved_pack = Path(raw_pack_dir).resolve()
-            if resolved_pack.is_relative_to(resolved_packs_root) and resolved_pack.is_dir():
-                manifest = load_pack_manifest(resolved_pack)
-                if manifest.dem_path:
-                    dem_file = resolve_pack_asset_path(resolved_pack, manifest.dem_path)
-                    if dem_file.is_file():
-                        return LocalDEMSource(dem_file, attribution=manifest.dem_attribution)
+    if pack_id is not None:
+        # Use the same manifest ID lookup as render jobs, including a root-level
+        # or renamed pack. Never fall through to an online provider.
+        unavailable = "The selected offline pack has no usable DEM."
+        if packs_dir is None:
+            raise ValueError(unavailable)
+        try:
+            if pack_dir_finder is None:
+                directory = resolve_pack_directory(packs_dir, pack_id)
+            else:
+                selected = pack_dir_finder(pack_id)
+                if selected is None:
+                    raise ValueError(unavailable)
+                directory = Path(selected).resolve()
+                if not directory.is_relative_to(packs_dir.resolve()):
+                    raise ValueError(unavailable)
+            manifest = load_pack_manifest(directory)
+            if manifest.pack_id != pack_id or not manifest.dem_path:
+                raise ValueError(unavailable)
+            dem_file = resolve_pack_asset_path(directory, manifest.dem_path)
+            if not dem_file.is_file():
+                raise ValueError(unavailable)
+        except (OSError, ValueError) as exc:
+            raise ValueError(unavailable) from exc
+        return LocalDEMSource(dem_file, attribution=manifest.dem_attribution)
 
     if dem_source == DemSourceKind.GLO30:
         return CopernicusGLO30Source()
