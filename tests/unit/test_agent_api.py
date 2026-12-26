@@ -236,12 +236,16 @@ class TestApiKeysDBAndHostedAuth:
         assert client.get("/api/jobs", headers=headers).status_code == 401
         assert client.get("/mcp", headers=headers).status_code == 401
 
-    def test_db_api_keys_crud_expiry_and_revocation(self, tmp_path: Path) -> None:
+    def test_db_api_keys_crud_expiry_and_revocation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Creation and listing use the DB clock. Keep it aligned with the lookup fixture.
+        now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(db, "_utc_now_iso", lambda: db._dt_to_iso(now))
         db_path = tmp_path / "keys.sqlite3"
         db.init_db(db_path)
         db.create_user(db_path, user_id="usr_alice", email="alice@example.com", role="friend")
 
-        now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
         created = db.create_api_key(
             db_path,
             key_id="key_active0001",
@@ -269,6 +273,7 @@ class TestApiKeysDBAndHostedAuth:
         db.touch_api_key_last_used(db_path, "key_active0001", now=now + timedelta(minutes=5))
         listed = db.list_api_keys(db_path, user_id="usr_alice")
         assert len(listed) == 1
+        assert listed[0]["status"] == "active"
         assert listed[0]["last_used_at"] == db._dt_to_iso(now + timedelta(minutes=5))
 
         # Expired lookup returns None
