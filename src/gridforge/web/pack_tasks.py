@@ -218,10 +218,18 @@ class PackTaskManager:
         if name != slug or not _PACK_ID_RE.fullmatch(name):
             raise ValueError(f"Derived pack directory name '{slug}' is invalid.")
 
-        target = self._packs_dir / name
-        if target.is_symlink() or target.parent != self._packs_dir or target.resolve() != target:
-            raise ValueError("Pack output must be a direct, unlinked directory.")
-        return target
+        if self._packs_dir.resolve() != self._packs_dir:
+            raise ValueError("Pack root changed after configuration.")
+        # Check existing entries before building, including case aliases on
+        # case-insensitive volumes. New targets never inherit an existing link.
+        if self._packs_dir.is_dir():
+            with os.scandir(self._packs_dir) as entries:
+                for entry in entries:
+                    if entry.name.casefold() != name.casefold():
+                        continue
+                    if entry.name != name or not entry.is_dir(follow_symlinks=False):
+                        raise ValueError("Pack output must be a direct, unlinked directory.")
+        return self._packs_dir / name
 
     def enqueue_build(self, req: PackBuildRequest) -> PackTaskRecord:
         """Validate region/bbox and enqueue a single-concurrency pack build task."""

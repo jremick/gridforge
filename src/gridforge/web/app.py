@@ -1301,14 +1301,14 @@ def create_app(
             )
         return record.model_copy(update={"artifacts": enriched})
 
-    def _job_path(job_id: str, *parts: str) -> Path:
+    def _job_path(record: JobRecord, *parts: str) -> Path:
         try:
-            return db.resolve_job_path(resolved_data_dir, job_id, *parts)
+            return db.resolve_job_path(resolved_data_dir, record.job_id, *parts)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
 
-    def _resolve_job_pdf(job_id: str, record: JobRecord) -> Path | None:
-        artifacts_dir = _job_path(job_id, "artifacts")
+    def _resolve_job_pdf(record: JobRecord) -> Path | None:
+        artifacts_dir = _job_path(record, "artifacts")
         filenames = [a.filename for a in record.artifacts if a.kind == "pdf"]
         if not filenames:
             filenames = sorted(p.name for p in artifacts_dir.glob("*.pdf"))
@@ -3146,7 +3146,7 @@ def create_app(
                 detail="You do not have permission to delete this job.",
             )
         try:
-            deleted = db.delete_job(db_path, job_id, data_dir=resolved_data_dir)
+            deleted = db.delete_job(db_path, existing.job_id, data_dir=resolved_data_dir)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid job path.") from exc
         if not deleted:
@@ -3197,22 +3197,29 @@ def create_app(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Invalid or expired signed artifact URL.",
                 )
-            if db.get_job(db_path, job_id) is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
         else:
             ctx = auth_manager.resolve_request_context(request, issue_guest_cookie=True)
             auth_manager.apply_auth_cookies(response, ctx, request)
-            if auth_config.auth_mode == "hosted":
-                record = db.get_job(db_path, job_id)
-                if record is None:
-                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
-                if record.owner_id != ctx.owner_id:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="You do not have permission to download this artifact.",
-                    )
 
-        candidate = _job_path(job_id, "artifacts", filename)
+        record = db.get_job(db_path, job_id)
+        if record is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+        if sig is None and auth_config.auth_mode == "hosted" and record.owner_id != ctx.owner_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to download this artifact.",
+            )
+
+        # Only serve exact entries in this job, including artifacts awaiting indexing.
+        artifacts = _job_path(record, "artifacts")
+        try:
+            name = next((item.name for item in artifacts.iterdir() if item.name == filename), None)
+        except (FileNotFoundError, NotADirectoryError):
+            # The job may have been removed after the record lookup.
+            name = None
+        if name is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artifact not found.")
+        candidate = _job_path(record, "artifacts", name)
         if not candidate.is_file():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -3262,7 +3269,7 @@ def create_app(
                 detail="You do not have permission to access this job.",
             )
 
-        source_pdf = _resolve_job_pdf(job_id, record)
+        source_pdf = _resolve_job_pdf(record)
         if source_pdf is None:
             return JobPagesResponse(job_id=job_id, page_count=0, pages=[])
         try:
@@ -3348,9 +3355,9 @@ def create_app(
                     detail="You do not have permission to access this page preview.",
                 )
 
-        job_root = _job_path(job_id)
+        job_root = _job_path(record)
 
-        source_pdf = _resolve_job_pdf(job_id, record)
+        source_pdf = _resolve_job_pdf(record)
         if source_pdf is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -3370,7 +3377,7 @@ def create_app(
                 detail=f"Page {page_num} out of range (1..{page_count}).",
             )
 
-        cached_png = _job_path(job_id, "pages", f"page_{page_num}_{width}.png")
+        cached_png = _job_path(record, "pages", f"page_{page_num}_{width}.png")
         pages_dir = cached_png.parent
 
         if not cached_png.is_file():
@@ -3450,12 +3457,12 @@ def create_app(
                 detail="You do not have permission to access this thumbnail.",
             )
 
-        thumb_path = _job_path(job_id, "thumbnail.png")
+        thumb_path = _job_path(record, "thumbnail.png")
         job_root = thumb_path.parent
         if not thumb_path.is_file():
             with _get_thumb_lock(job_id):
                 if not thumb_path.is_file():
-                    source_pdf = _resolve_job_pdf(job_id, record)
+                    source_pdf = _resolve_job_pdf(record)
                     if source_pdf is None:
                         raise HTTPException(
                             status_code=status.HTTP_404_NOT_FOUND,

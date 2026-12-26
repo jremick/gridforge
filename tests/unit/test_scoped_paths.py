@@ -51,6 +51,8 @@ def test_job_pdf_preserves_exact_filename(tmp_path: Path) -> None:
         job_id = response.json()["job_id"]
         filename = "North Ridge – Sheet 1.2.pdf"
         artifacts = jobs / job_id / "artifacts"
+        url = f"/api/jobs/{job_id}"
+        assert client.get(f"{url}/artifacts/{filename}").status_code == 404
         artifacts.mkdir(parents=True)
         pdf = artifacts / filename
         writer = PdfWriter()
@@ -59,15 +61,19 @@ def test_job_pdf_preserves_exact_filename(tmp_path: Path) -> None:
             writer.write(fp)
         writer.close()
 
-        url = f"/api/jobs/{job_id}"
         pages = client.get(f"{url}/pages")
         assert pages.status_code == 200
         assert pages.json()["page_count"] == 1
         assert client.get(f"{url}/artifacts/{filename}").content == pdf.read_bytes()
+        assert client.get(f"{url}/artifacts/{filename.lower()}").status_code == 404
         with pytest.raises(ValueError):
             db.resolve_job_path(jobs, job_id, "artifacts", f"archive/{filename}")
         assert client.delete(url).status_code == 200
         assert not (jobs / job_id).exists()
+        # A leftover file must not be served after the job record is gone.
+        artifacts.mkdir(parents=True)
+        pdf.write_bytes(b"old")
+        assert client.get(f"{url}/artifacts/{filename}").status_code == 404
 
 
 def test_page_cache_uses_only_direct_directories(tmp_path: Path) -> None:
@@ -104,6 +110,12 @@ def test_pack_build_name_cannot_alias_another_pack(tmp_path: Path) -> None:
     (tmp_path / "alias").symlink_to(target, target_is_directory=True)
     with pytest.raises(ValueError):
         manager._resolve_target_dir(preset, "Alias")
+    (tmp_path / "Maps").mkdir()
+    with pytest.raises(ValueError):
+        manager._resolve_target_dir(preset, "maps")
+    (tmp_path / "occupied").touch()
+    with pytest.raises(ValueError):
+        manager._resolve_target_dir(preset, "occupied")
 
 
 def test_preview_uses_installed_pack_id_without_online_fallback(tmp_path: Path) -> None:
