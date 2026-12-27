@@ -191,14 +191,15 @@ def sign_token(payload: str, secret: bytes) -> str:
 
 def verify_signed_token(token: str | None, secret: bytes) -> str | None:
     """Verify an HMAC-SHA256 signed token and return its decoded payload, or None."""
-    if not token or "." not in token:
+    # Only the issuer's 43-character unpadded MAC can match. Authenticate
+    # the original ASCII text before decoding any payload bytes.
+    if not token or not token.isascii():
         return None
-    payload_b64, sig_b64 = token.split(".", 1)
-    if not payload_b64 or not sig_b64:
+    payload_b64, _, sig_b64 = token.partition(".")
+    if not payload_b64 or len(sig_b64) != 43:
         return None
     expected_sig = hmac.new(secret, payload_b64.encode("ascii"), hashlib.sha256).digest()
-    actual_sig = _b64url_decode(sig_b64)
-    if actual_sig is None or not hmac.compare_digest(actual_sig, expected_sig):
+    if not hmac.compare_digest(sig_b64, _b64url_encode(expected_sig)):
         return None
     raw_payload = _b64url_decode(payload_b64)
     if raw_payload is None:
@@ -905,12 +906,20 @@ class AuthManager:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Google sign-in is not configured on this server.",
             )
+        # Admin invites use token_urlsafe(24). Only carry that fixed-size
+        # value into the signed cookie, and allow sign-in without an invite.
+        invite = (invite_token or "").strip()
+        if invite and not re.fullmatch(r"[A-Za-z0-9_-]{32}", invite):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid invitation token.",
+            )
         state = secrets.token_urlsafe(24)
         code_verifier = secrets.token_urlsafe(48)
         state_payload = json.dumps(
             {
                 "state": state,
-                "invite_token": (invite_token or "").strip(),
+                "invite_token": invite,
                 "code_verifier": code_verifier,
                 "exp": int(time.time()) + 600,
             },

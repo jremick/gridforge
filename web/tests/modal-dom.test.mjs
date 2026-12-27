@@ -10,14 +10,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "..");
 
 function decodeEntities(raw) {
-  return raw
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&#x27;", "'");
+  const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'" };
+  return raw.replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, name) => entities[name]);
 }
+
+test("DOM fixture decodes HTML entities exactly once", () => {
+  assert.equal(decodeEntities("&amp;lt; &lt; &amp;#39; &#x27;"), "&lt; < &#39; '");
+});
 
 function splitSelectors(selector) {
   const parts = [];

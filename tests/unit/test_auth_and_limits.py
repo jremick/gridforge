@@ -13,6 +13,16 @@ from pypdf import PdfWriter
 
 from gridforge.web import db
 from gridforge.web.app import create_app
+from gridforge.web.auth import OAUTH_STATE_COOKIE_NAME, sign_token, verify_signed_token
+
+
+def test_signed_token_rejects_malformed_encoding() -> None:
+    secret = b"local-test-secret"
+    token = sign_token("valid", secret)
+    assert verify_signed_token(token, secret) == "valid"
+    _, signature = token.split(".")
+    for malformed in (f"é.{signature}", token + "=", token + ".", token + " "):
+        assert verify_signed_token(malformed, secret) is None
 
 
 def _make_hosted_app(
@@ -308,6 +318,27 @@ class TestAuthFlowsAndSamples:
             ).status_code
             == 403
         )
+
+    def test_google_start_rejects_invalid_invites_before_setting_cookie(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app, _, _, _ = _make_hosted_app(
+            tmp_path,
+            monkeypatch,
+            extra_env={
+                "GRIDFORGE_GOOGLE_CLIENT_ID": "test-client-id",
+                "GRIDFORGE_GOOGLE_CLIENT_SECRET": "test-client-secret",
+            },
+        )
+        with TestClient(app, base_url="http://localhost:8080") as client:
+            for invite in ("short", "a" * 33, "a" * 31 + "!", "é" * 32):
+                response = client.get(
+                    "/api/auth/google/start",
+                    params={"invite_token": invite},
+                    follow_redirects=False,
+                )
+                assert response.status_code == 400
+                assert OAUTH_STATE_COOKIE_NAME not in response.cookies
 
     def test_google_oauth_flow_mocked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -2,24 +2,27 @@
 
 from __future__ import annotations
 
+import errno
 import html as html_lib
 import json
 import logging
 import math
+import mimetypes
 import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import threading
 import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
-from contextlib import aclosing, contextmanager
+from contextlib import ExitStack, aclosing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import anyio
 import httpx
@@ -442,6 +445,103 @@ class _ImmutableAssetsStaticFiles(StaticFiles):
         if resp.status_code == 200 and "cache-control" not in {k.lower() for k in resp.headers.keys()}:
             resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
+
+
+class _PublicFileResponse(FileResponse):
+    """Keep the selected file open through Starlette's streaming and range handling."""
+
+    def __init__(
+        self, stream: BinaryIO, info: os.stat_result, media_type: str, headers: dict[str, str] | None
+    ) -> None:
+        self._stream = stream
+        super().__init__(
+            path=f"/dev/fd/{stream.fileno()}",
+            stat_result=info,
+            media_type=media_type,
+            headers=headers,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        with self._stream:
+            # The descriptor belongs to this process and expires at the end of this call.
+            if "http.response.pathsend" in scope.get("extensions", {}):
+                extensions = dict(scope["extensions"])
+                del extensions["http.response.pathsend"]
+                scope = {**scope, "extensions": extensions}
+            await super().__call__(scope, receive, send)
+
+
+def _open_public_stream(root: Path, relative_path: str) -> tuple[BinaryIO, os.stat_result]:
+    parent = os.path.dirname(relative_path)
+    leaf = os.path.basename(relative_path)
+    if (
+        not leaf
+        or os.path.isabs(relative_path)
+        or "\x00" in relative_path
+        or "\\" in relative_path
+        or "//" in relative_path
+        or any(part in (".", "..") for part in relative_path.split("/"))
+    ):
+        raise FileNotFoundError("Invalid public path")
+
+    # O_NOFOLLOW protects only the final component of each open. Walk even
+    # the configured root component by component in case a directory changes.
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open(root.anchor, directory_flags)
+    try:
+        for part in (*root.parts[1:], *Path(parent).parts):
+            child = os.open(part, directory_flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+
+        # As for job artifacts, select an exact directory entry. Reject special
+        # files before opening them, then recheck the descriptor after the open.
+        with os.scandir(directory) as entries:
+            selected = next((entry for entry in entries if entry.name == leaf), None)
+            if selected is None or not selected.is_file(follow_symlinks=False):
+                raise FileNotFoundError("No matching public file")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            fd = os.open(selected.name, flags, dir_fd=directory)
+    finally:
+        os.close(directory)
+
+    # Check the descriptor before constructing a buffered reader. The stream
+    # takes ownership only after we know it refers to a regular file.
+    with ExitStack() as rollback:
+        rollback.callback(os.close, fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise FileNotFoundError("Not a regular public file")
+        stream = os.fdopen(fd, "rb")
+        rollback.pop_all()
+        return stream, info
+
+
+def _public_file_response(
+    root: Path,
+    relative_path: str,
+    *,
+    media_type: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> FileResponse | None:
+    """Open only regular files under a canonical public root, without following links."""
+    with ExitStack() as cleanup:
+        try:
+            stream, info = _open_public_stream(root, relative_path)
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):
+            return None
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENAMETOOLONG, errno.ENXIO):
+                return None
+            raise
+        cleanup.enter_context(stream)
+        if media_type is None:
+            leaf = os.path.basename(relative_path)
+            media_type = mimetypes.guess_type(f"./{leaf}")[0] or "application/octet-stream"
+        response = _PublicFileResponse(stream, info, media_type, headers)
+        cleanup.pop_all()  # The response now owns the stream.
+        return response
+
 
 _MEDIA_TYPES: dict[str, str] = {
     ".pdf": "application/pdf",
@@ -1036,8 +1136,7 @@ def _resolve_default_data_dir() -> Path:
 def _resolve_default_samples_dir() -> Path | None:
     env_samples = os.environ.get("GRIDFORGE_SAMPLES_DIR", "").strip()
     if env_samples:
-        p = Path(env_samples).resolve()
-        return p if p.is_dir() else None
+        return Path(env_samples).resolve()
     for candidate in (
         Path("/app/samples"),
         Path("/data/samples"),
@@ -3527,6 +3626,8 @@ def create_app(
             headers={"Cache-Control": cache_header},
         )
 
+    samples_dir = _resolve_default_samples_dir()
+
     @application.get("/samples/{filename}", include_in_schema=False)
     def serve_sample_pdf(filename: str) -> FileResponse:
         if (
@@ -3541,22 +3642,22 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid sample filename.",
             )
-        samples_dir = _resolve_default_samples_dir()
         if samples_dir is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sample not found.")
-        candidate = (samples_dir / filename).resolve()
-        if not candidate.is_relative_to(samples_dir) or not candidate.is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sample not found.")
         media_type = (
             "application/pdf"
-            if candidate.suffix.lower() == ".pdf"
+            if Path(filename).suffix.lower() == ".pdf"
             else "application/octet-stream"
         )
-        return FileResponse(
-            path=candidate,
+        response = _public_file_response(
+            samples_dir,
+            filename,
             media_type=media_type,
             headers={"Cache-Control": "public, max-age=604800"},
         )
+        if response is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sample not found.")
+        return response
 
     # Mount native Streamable HTTP MCP router defensively before SPA fallback.
     try:
@@ -3648,13 +3749,9 @@ def create_app(
                 )
             ):
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
-            candidate = (resolved_web_dist / full_path).resolve()
-            if (
-                full_path
-                and candidate.is_relative_to(resolved_web_dist)
-                and candidate.is_file()
-            ):
-                return FileResponse(path=candidate)
+            response = _public_file_response(resolved_web_dist, full_path)
+            if response is not None:
+                return response
             return HTMLResponse(
                 content=cached_index_html,
                 headers={"Cache-Control": "no-cache"},

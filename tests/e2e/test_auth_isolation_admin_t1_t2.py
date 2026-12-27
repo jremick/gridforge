@@ -502,10 +502,11 @@ class TestHostedAuthAndOnboarding:
             follow_redirects=False,
         )
         assert start.status_code == 302
-        location = start.headers["location"]
-        assert "accounts.google.com" in location
-        assert "state=" in location
-        state = parse_qs(urlparse(location).query)["state"][0]
+        location = urlparse(start.headers["location"])
+        assert location.scheme == "https"
+        assert location.netloc == "accounts.google.com"
+        assert location.path == "/o/oauth2/v2/auth"
+        state = parse_qs(location.query)["state"][0]
 
         cb = browser.get(
             "/api/auth/google/callback",
