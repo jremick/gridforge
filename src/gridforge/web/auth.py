@@ -191,11 +191,13 @@ def sign_token(payload: str, secret: bytes) -> str:
 
 def verify_signed_token(token: str | None, secret: bytes) -> str | None:
     """Verify an HMAC-SHA256 signed token and return its decoded payload, or None."""
-    # Match the issuer's unpadded base64url format before encoding the payload.
-    match = re.fullmatch(r"([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})", token or "")
-    if not match:
+    # Only the issuer's 43-character unpadded MAC can match. Authenticate
+    # the original ASCII text before decoding any payload bytes.
+    if not token or not token.isascii():
         return None
-    payload_b64, sig_b64 = match.groups()
+    payload_b64, _, sig_b64 = token.partition(".")
+    if not payload_b64 or len(sig_b64) != 43:
+        return None
     expected_sig = hmac.new(secret, payload_b64.encode("ascii"), hashlib.sha256).digest()
     if not hmac.compare_digest(sig_b64, _b64url_encode(expected_sig)):
         return None

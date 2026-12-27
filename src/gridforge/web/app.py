@@ -471,13 +471,25 @@ class _PublicFileResponse(FileResponse):
             await super().__call__(scope, receive, send)
 
 
-def _open_public_stream(root: Path, parts: list[str]) -> BinaryIO:
+def _open_public_stream(root: Path, relative_path: str) -> BinaryIO:
+    parent = os.path.dirname(relative_path)
+    leaf = os.path.basename(relative_path)
+    if (
+        not leaf
+        or os.path.isabs(relative_path)
+        or "\x00" in relative_path
+        or "\\" in relative_path
+        or "//" in relative_path
+        or any(part in (".", "..") for part in relative_path.split("/"))
+    ):
+        raise FileNotFoundError("Invalid public path")
+
     # O_NOFOLLOW protects only the final component of each open. Walk even
     # the configured root component by component in case a directory changes.
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     directory = os.open(root.anchor, directory_flags)
     try:
-        for part in (*root.parts[1:], *parts[:-1]):
+        for part in (*root.parts[1:], *Path(parent).parts):
             child = os.open(part, directory_flags, dir_fd=directory)
             os.close(directory)
             directory = child
@@ -485,7 +497,7 @@ def _open_public_stream(root: Path, parts: list[str]) -> BinaryIO:
         def opener(name: str, flags: int) -> int:
             return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
 
-        return open(parts[-1], "rb", opener=opener)
+        return open(leaf, "rb", opener=opener)
     finally:
         os.close(directory)
 
@@ -498,17 +510,9 @@ def _public_file_response(
     headers: dict[str, str] | None = None,
 ) -> FileResponse | None:
     """Open only regular files under a canonical public root, without following links."""
-    parts = relative_path.split("/")
-    if (
-        "\x00" in relative_path
-        or "\\" in relative_path
-        or any(part in ("", ".", "..") for part in parts)
-    ):
-        return None
-
     with ExitStack() as cleanup:
         try:
-            stream = cleanup.enter_context(_open_public_stream(root, parts))
+            stream = cleanup.enter_context(_open_public_stream(root, relative_path))
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):
             return None
         except OSError as exc:
@@ -519,7 +523,8 @@ def _public_file_response(
         if not stat.S_ISREG(info.st_mode):
             return None
         if media_type is None:
-            media_type = mimetypes.guess_type(f"./{parts[-1]}")[0] or "application/octet-stream"
+            leaf = os.path.basename(relative_path)
+            media_type = mimetypes.guess_type(f"./{leaf}")[0] or "application/octet-stream"
         response = _PublicFileResponse(stream, info, media_type, headers)
         cleanup.pop_all()  # The response now owns the stream.
         return response
