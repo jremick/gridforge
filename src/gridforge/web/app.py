@@ -494,8 +494,14 @@ def _open_public_stream(root: Path, relative_path: str) -> tuple[BinaryIO, os.st
             os.close(directory)
             directory = child
 
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        fd = os.open(leaf, flags, dir_fd=directory)
+        # As for job artifacts, select an exact directory entry. Reject special
+        # files before opening them, then recheck the descriptor after the open.
+        with os.scandir(directory) as entries:
+            selected = next((entry for entry in entries if entry.name == leaf), None)
+            if selected is None or not selected.is_file(follow_symlinks=False):
+                raise FileNotFoundError("No matching public file")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            fd = os.open(selected.name, flags, dir_fd=directory)
     finally:
         os.close(directory)
 

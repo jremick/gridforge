@@ -80,7 +80,7 @@ def test_public_routes_do_not_follow_file_or_directory_links(e2e_env):
     assert client.get("/fonts/demo.woff2").content == b"font"
 
 
-def test_samples_only_serve_regular_files(e2e_env):
+def test_samples_only_serve_regular_files(e2e_env, monkeypatch):
     app = e2e_env.build_app()
     client = e2e_env.new_client(app)
     pipe = e2e_env.samples_dir / "pipe.pdf"
@@ -88,6 +88,13 @@ def test_samples_only_serve_regular_files(e2e_env):
     # Keep the pipe open on both ends so a blocking reader cannot stall the test.
     fd = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)
     try:
+        real_open = os.open
+
+        def check_open(path, *args, **kwargs):
+            assert path != pipe.name, "Skip non-regular directory entries before opening them"
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", check_open)
         assert client.get("/samples/pipe.pdf").status_code == 404
     finally:
         os.close(fd)
