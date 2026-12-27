@@ -471,7 +471,7 @@ class _PublicFileResponse(FileResponse):
             await super().__call__(scope, receive, send)
 
 
-def _open_public_stream(root: Path, relative_path: str) -> BinaryIO:
+def _open_public_stream(root: Path, relative_path: str) -> tuple[BinaryIO, os.stat_result]:
     parent = os.path.dirname(relative_path)
     leaf = os.path.basename(relative_path)
     if (
@@ -494,12 +494,21 @@ def _open_public_stream(root: Path, relative_path: str) -> BinaryIO:
             os.close(directory)
             directory = child
 
-        def opener(name: str, flags: int) -> int:
-            return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-
-        return open(leaf, "rb", opener=opener)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(leaf, flags, dir_fd=directory)
     finally:
         os.close(directory)
+
+    # Check the descriptor before constructing a buffered reader. The stream
+    # takes ownership only after we know it refers to a regular file.
+    with ExitStack() as rollback:
+        rollback.callback(os.close, fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise FileNotFoundError("Not a regular public file")
+        stream = os.fdopen(fd, "rb")
+        rollback.pop_all()
+        return stream, info
 
 
 def _public_file_response(
@@ -512,16 +521,14 @@ def _public_file_response(
     """Open only regular files under a canonical public root, without following links."""
     with ExitStack() as cleanup:
         try:
-            stream = cleanup.enter_context(_open_public_stream(root, relative_path))
+            stream, info = _open_public_stream(root, relative_path)
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):
             return None
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENAMETOOLONG, errno.ENXIO):
                 return None
             raise
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            return None
+        cleanup.enter_context(stream)
         if media_type is None:
             leaf = os.path.basename(relative_path)
             media_type = mimetypes.guess_type(f"./{leaf}")[0] or "application/octet-stream"
