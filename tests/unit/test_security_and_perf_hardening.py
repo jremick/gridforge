@@ -146,11 +146,15 @@ class TestOriginProxyAndWebSecurity:
             assert ok.headers.get("x-content-type-options") == "nosniff"
             assert ok.headers.get("x-frame-options") == "DENY"
             csp = ok.headers.get("content-security-policy", "")
-            script_src = csp.split("script-src", 1)[1].split(";", 1)[0]
-            assert "script-src 'self'" in csp
-            assert "https://challenges.cloudflare.com" in script_src
-            assert "https://static.cloudflareinsights.com" in script_src
-            assert "'unsafe-inline'" not in script_src
+            scripts = [d.split() for d in csp.split(";") if d.strip().startswith("script-src ")]
+            assert scripts == [
+                [
+                    "script-src",
+                    "'self'",
+                    "https://challenges.cloudflare.com",
+                    "https://static.cloudflareinsights.com",
+                ]
+            ]
             assert client.get(
                 "/docs",
                 headers={"X-GridForge-Origin-Secret": "origin-secret-token-abcdef012345"},
@@ -177,9 +181,7 @@ class TestOriginProxyAndWebSecurity:
             seed_samples_dir=tmp_path / "none",
         )
         hosts = env["GRIDFORGE_ALLOWED_HOSTS"].split(",")
-        assert "maps.example.com" in hosts
-        assert "healthcheck.railway.app" in hosts
-        assert "bypass.up.railway.app" not in hosts
+        assert hosts == ["maps.example.com", "healthcheck.railway.app"]
 
     def test_guest_project_size_cap_and_global_fifo_eviction(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

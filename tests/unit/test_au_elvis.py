@@ -291,8 +291,10 @@ def test_au_elvis_rejects_empty_or_partial_zero_5m_and_falls_back_to_srtm_1s(
 
     def fake_run_subprocess(cmd: list[str], env: dict[str, str], context: str) -> None:
         gdal_cmds.append(cmd)
-        assert "dea-public-data.s3.ap-southeast-2.amazonaws.com" in " ".join(cmd)
-        assert "dems1sv1_0.tif" in " ".join(cmd)
+        assert cmd[-2] == (
+            "/vsicurl/https://dea-public-data.s3.ap-southeast-2.amazonaws.com/"
+            "projects/elevation/ga_srtm_dem1sv1_0/dems1sv1_0.tif"
+        )
         Path(cmd[-1]).write_bytes(srtm_bytes)
 
     monkeypatch.setattr("gridforge.sources.dem_au_elvis._run_subprocess", fake_run_subprocess)
