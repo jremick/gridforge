@@ -1,0 +1,14 @@
+{
+  "name": "gridforge-railway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test railway.test.mjs"
+  },
+  "dependencies": {
+    "railway": "3.26.0"
+  }
+}

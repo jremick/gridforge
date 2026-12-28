@@ -125,7 +125,7 @@ Heavy verification and release tasks run directly on GitHub-hosted runners so yo
   gh workflow run ci.yml -f run_live=true
   ```
 - **Multi-arch GHCR Release + 300–600 DPI Sample PDFs:** Pushing an annotated `vX.Y.Z` tag (or running `gh workflow run release.yml -f tag=vX.Y.Z -f render_samples=true`) builds & pushes `linux/amd64` + `linux/arm64` to GHCR and runs [`scripts/render_release_samples.sh`](../scripts/render_release_samples.sh) directly on GitHub's runner, uploading the 5 verified PDFs as workflow artifacts and attaching them to the GitHub Release if it already exists.
-- **Live Hosted-Mode PR Previews (optional):** With [`railway.toml`](../railway.toml) already configured, enabling **Railway PR Environments** deploys an ephemeral hosted Studio preview URL for every pull request.
+- **Hosted previews (optional).** Use a dedicated preview service, volume and credentials. The [production definition](hosted-mode.md#railway-production) targets GridMaps production and pins an approved commit.
 
 ---
 

@@ -10,11 +10,6 @@ from typing import Any
 
 import pytest
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover
-    import tomli as tomllib  # type: ignore[no-redef]
-
 from gridforge.web import entrypoint
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -400,16 +395,6 @@ class TestDeploymentConfigs:
         assert "HEALTHCHECK" in dockerfile
         assert "/api/health" in dockerfile
         assert 'CMD ["python3", "-m", "gridforge.web.entrypoint"]' in dockerfile
-
-    def test_railway_toml_valid_schema_and_no_volumes_key(self) -> None:
-        raw = (REPO_ROOT / "railway.toml").read_text(encoding="utf-8")
-        parsed = tomllib.loads(raw)
-        assert "volumes" not in parsed
-        assert parsed["build"]["builder"] == "DOCKERFILE"
-        assert parsed["build"]["dockerfilePath"] == "Dockerfile"
-        assert parsed["deploy"]["startCommand"] == "python3 -m gridforge.web.entrypoint"
-        assert parsed["deploy"]["healthcheckPath"] == "/api/health"
-        assert parsed["deploy"]["restartPolicyType"] == "ON_FAILURE"
 
     @pytest.mark.parametrize("filename", ["docker-compose.yml", "docker-compose.ghcr.yml"])
     def test_compose_files_preserve_local_defaults_and_passthroughs(self, filename: str) -> None:

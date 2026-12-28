@@ -30,15 +30,17 @@ steps:
           -t "$${CACHE_IMG}" \
           .
 
-  # 2. Test, typecheck, and build web SPA + MCP App in parallel
+  # 2. Validate the Railway definition, then test and build the SPA and MCP App.
   - id: test-web
     name: node:22-slim
     waitFor: ['-']
-    dir: web
     entrypoint: sh
     args:
       - -euxc
       - |
+        npm --prefix .railway ci --ignore-scripts --no-audit
+        npm --prefix .railway test
+        cd web
         if [ -f package-lock.json ]; then npm ci; else npm install; fi
         npm test
         npm run typecheck

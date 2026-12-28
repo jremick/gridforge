@@ -12,7 +12,21 @@ The default `Dockerfile` runs `python3 -m gridforge.web.entrypoint` as non-root 
 
 Both processes share one persistent volume mounted at `/data` (`GRIDFORGE_DATA_DIR=/data/jobs`, `GRIDFORGE_PACKS_DIR=/data/packs`, `GRIDFORGE_CACHE_DIR=/data/cache`, `GRIDFORGE_SAMPLES_DIR=/data/samples`).
 
-See [`railway.toml`](../railway.toml) for the Railway build and `/api/health` healthcheck definition.
+## Railway production
+
+The [Railway definition](../.railway/railway.ts) describes the official GridMaps service and its existing data volume. Railway manages the environment variables. The Dockerfile, start command, health check and restart policy are tested through the Railway SDK in both CI systems.
+
+Production uses a reviewed commit from `jremick/gridforge`. Pushing a branch or publishing a container tag does not advance the pin. To promote a revision, verify its tests on `main`, update `revision` to its full commit SHA in a reviewed PR, and run these checks from the repository root with Node 22.23 or later:
+
+```sh
+npm --prefix .railway ci --ignore-scripts
+npm --prefix .railway test
+railway config plan --project gridforge --environment production
+```
+
+Confirm the linked account and target before applying the reviewed plan. Stop if the plan would replace the volume, change domains, take over variables or modify unrelated services. Verify the actual source commit in Railway and check `/api/health` for a live worker after deployment. To roll back, restore the previous healthy deployment and reconcile the pin before the next apply.
+
+For a separate installation, use your own project, service, domains and volume settings. The checked-in definition is guarded for the official production environment.
 
 ---
 

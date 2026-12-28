@@ -1,5 +1,10 @@
 .gcloudignore
 .git
+.railway/*
+!.railway/package.json
+!.railway/package-lock.json
+!.railway/railway.ts
+!.railway/railway.test.mjs
 .devcontainer/
 .venv/
 venv/
