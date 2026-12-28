@@ -1,5 +1,6 @@
 .git
 .github
+.railway
 .devcontainer
 .venv
 .pytest_cache

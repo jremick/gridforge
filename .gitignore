@@ -32,6 +32,14 @@ htmlcov/
 # Phase 4 web frontend
 web/node_modules/
 web/dist/
+
+# Railway's local dependencies, plans and migration state
+/.railway/*
+!/.railway/package.json
+!/.railway/package-lock.json
+!/.railway/railway.ts
+!/.railway/railway.test.mjs
+
 *.pdf
 *.gpkg
 *.gpkg-shm
