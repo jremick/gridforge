@@ -1,7 +1,7 @@
 import { defineRailway, github, project, service, volume } from "railway/iac";
 
 // Promote a tested main revision explicitly. A branch push must not deploy production.
-const revision = "94b61bb0079c5f3638f89083608d1c72673d0a49";
+const revision = "6001446a350269185905b4eebe12515f2ea6903c";
 
 export default defineRailway((ctx) => {
   if (ctx.projectName !== "gridforge" || !ctx.isEnvironment("production")) {
